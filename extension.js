@@ -1,20 +1,26 @@
 /*
- * Copyright (C) 2025-2026 jmpegi <jmpegi@protonmail.com>
+ * Dash-To-Panel (de)activator GNOME Shell Extension
  *
- * This file is part of Top Panel Logo GNOME Shell Extension.
+ * Based on Top Panel Logo GNOME Shell Extension.
+ * Original author: jmpegi <jmpegi@protonmail.com>
+ * Original copyright: Copyright (C) 2025-2026 jmpegi
  *
- * Top Panel Logo GNOME Shell Extension is free software: you can redistribute it and/or modify
+ * Modified and maintained by beedooyaj, 2026.
+ *
+ * This file is part of Dash-To-Panel (de)activator.
+ *
+ * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
  * the Free Software Foundation, either version 3 of the License, or
  * (at your option) any later version.
  *
- * Top Panel Logo GNOME Shell Extension is distributed in the hope that it will be useful,
+ * This program is distributed in the hope that it will be useful,
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details.
  *
  * You should have received a copy of the GNU General Public License
- * along with Top Panel Logo GNOME Shell Extension.  If not, see <https://www.gnu.org/licenses/>.
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
  */
 
 import St from "gi://St";
