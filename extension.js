@@ -23,8 +23,13 @@ import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
-import Meta from "gi://Meta";
 import Clutter from "gi://Clutter";
+import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
+import { ExtensionState } from
+  "resource:///org/gnome/shell/misc/extensionUtils.js";
+
+const DTP_UUID = "dash-to-panel@jderose9.github.com";
+const DOCK_UUID = "ubuntu-dock@ubuntu.com";
 
 // Main extension class
 export default class TopPanelLogoExtension extends Extension {
@@ -163,16 +168,43 @@ export default class TopPanelLogoExtension extends Extension {
 
   // Called when extension is enabled by the user
   enable() {
+    this._dockSwitch = null;
+    this._extensionStateChangedId = null;
+    this._dockSwitchTimeoutId = null;
+    this._dockSwitchGeneration = 0;
     this._settings = this.getSettings();
+    this._extensionStateChangedId =
+      Main.extensionManager.connect(
+        "extension-state-changed",
+        (_manager, extension) => {
+          if (extension.uuid !== DTP_UUID &&
+              extension.uuid !== DOCK_UUID)
+            return;
+
+          this._advanceDockSwitch();
+        }
+      );
 
     // Remember last click time for preventing rapid succesive clicks
     this._lastClickTimestamp = 0;
 
-    // Track which windows are hidden for "Minimize visible windows" functionality
-    this._desktopHiddenWindows = [];
-
     // Create button
     this._panelButton = new PanelMenu.Button(0.0, this.metadata.name, true);
+
+    // Create the dock toggle information menu.
+    const language = GLib.get_language_names()[0] ?? "en";
+
+    const menuLabel = language.toLowerCase().startsWith("fr")
+      ? "Bascule entre Dash-to-Panel et le Ubuntu Dock d'origine"
+      : "Toggles between Dash-to-Panel and the original Ubuntu Dock";
+
+    const switchItem = new PopupMenu.PopupMenuItem(menuLabel);
+
+    switchItem.connect("activate", () => {
+      this._toggleDock();
+    });
+
+    this._panelButton.menu.addMenuItem(switchItem);
 
     // Create icon and add it to button
     this._updateIcon();
@@ -210,19 +242,18 @@ export default class TopPanelLogoExtension extends Extension {
     // Handle mouse click events (left/right click)
     this._buttonPressHandler = this._panelButton.connect(
       "button-press-event",
-      (actor, event) => {
+      (_actor, event) => {
         const button = event.get_button();
+
         if (button === Clutter.BUTTON_PRIMARY) {
-          // Left click action
-          const leftClickAction = this._settings.get_int("left-click-action");
-          this._handleClickAction(leftClickAction, "left");
+          this._panelButton.menu.close();
+          this._handleClickAction(1);
         } else if (button === Clutter.BUTTON_SECONDARY) {
-          // Right click action
-          const rightClickAction = this._settings.get_int("right-click-action");
-          this._handleClickAction(rightClickAction, "right");
+          this._panelButton.menu.toggle();
         }
-        return true; // Prevent further handling
-      },
+
+        return Clutter.EVENT_STOP;
+      }
     );
 
     // Handle touchscreen taps as left clicks
@@ -230,8 +261,7 @@ export default class TopPanelLogoExtension extends Extension {
       "touch-event",
       (_actor, event) => {
         if (event.type() === Clutter.EventType.TOUCH_END) {
-          const leftClickAction = this._settings.get_int("left-click-action");
-          this._handleClickAction(leftClickAction, "left");
+          this._handleClickAction(1);
 
           return Clutter.EVENT_STOP;
         }
@@ -241,232 +271,460 @@ export default class TopPanelLogoExtension extends Extension {
     );
   }
 
-  // Respond to the mouse click actions as configured in settings
-  _handleClickAction(action, clickType) {
+  // Start switching between Dash-to-Panel and Ubuntu Dock
+  _toggleDock() {
+    if (this._dockSwitch) {
+      console.log(
+        "[Dock Toggle] A switch is already in progress."
+      );
+      return;
+    }
+
+    const manager = Main.extensionManager;
+    const dtp = manager.lookup(DTP_UUID);
+    const dock = manager.lookup(DOCK_UUID);
+
+    if (!dtp || !dock) {
+      Main.notify(
+        "Dash-To-Panel (de)activator",
+        "A required dock extension is not installed."
+      );
+      return;
+    }
+
+    const transitionalStates = [
+      ExtensionState.ACTIVATING,
+      ExtensionState.DEACTIVATING
+    ];
+
+    if (
+      transitionalStates.includes(dtp.state) ||
+      transitionalStates.includes(dock.state)
+    ) {
+      Main.notify(
+        "Dash-To-Panel (de)activator",
+        "A dock is already transitioning."
+      );
+      return;
+    }
+
+    let fromUuid;
+    let toUuid;
+
+    if (
+      dtp.state === ExtensionState.ACTIVE &&
+      dock.state === ExtensionState.INACTIVE
+    ) {
+      fromUuid = DTP_UUID;
+      toUuid = DOCK_UUID;
+    } else if (
+      dock.state === ExtensionState.ACTIVE &&
+      dtp.state === ExtensionState.INACTIVE
+    ) {
+      fromUuid = DOCK_UUID;
+      toUuid = DTP_UUID;
+    } else {
+      Main.notify(
+        "Dash-To-Panel (de)activator",
+        "The dock states are inconsistent."
+      );
+      return;
+    }
+
+    this._dockSwitch = {
+      fromUuid,
+      toUuid,
+      phase: "disabling"
+    };
+
+    // Start monitoring the disable operation.
+    this._startDockSwitchTimeout("disabling");
+
+    console.log(
+      `[Dock Toggle] Disabling ${fromUuid}.`
+    );
+
+    try {
+      if (!manager.disableExtension(fromUuid)) {
+        this._abortDockSwitch(
+          `Could not disable ${fromUuid}.`
+        );
+      }
+    } catch (error) {
+      console.error(
+        "[Dock Toggle] Disable request failed:",
+        error
+      );
+
+      this._abortDockSwitch(error.message);
+    }
+  }
+
+  // Start a timeout for the current dock switch phase
+  _startDockSwitchTimeout(phase, timeout = 15000) {
+    this._clearDockSwitchTimeout();
+
+    const generation = this._dockSwitchGeneration;
+
+    this._dockSwitchTimeoutId = GLib.timeout_add(
+      GLib.PRIORITY_DEFAULT,
+      timeout,
+      () => {
+        this._dockSwitchTimeoutId = null;
+
+        if (
+          !this._dockSwitch ||
+          generation !== this._dockSwitchGeneration ||
+          this._dockSwitch.phase !== phase
+        ) {
+          return GLib.SOURCE_REMOVE;
+        }
+
+        console.error(
+          `[Dock Toggle] Timeout during phase: ${phase}.`
+        );
+
+        if (phase === "recovering") {
+          // Re-evaluate the actual extension states.
+          this._advanceDockSwitch();
+
+          // If recovery is still blocked, stop safely.
+          if (
+            this._dockSwitch &&
+            this._dockSwitch.phase === "recovering"
+          ) {
+            this._finishDockSwitch(
+              "Recovery timed out. Please check the states of both docks."
+            );
+          }
+
+          return GLib.SOURCE_REMOVE;
+        }
+
+        if (phase === "restoring") {
+          this._finishDockSwitch(
+            "Restoration timed out. The original dock may not be operational."
+          );
+
+          return GLib.SOURCE_REMOVE;
+        }
+
+        // Normal switching phases: initiate recovery.
+        this._abortDockSwitch(
+          `Dock switching timed out during ${phase}.`
+        );
+
+        return GLib.SOURCE_REMOVE;
+      }
+    );
+  }
+
+  // Clear the active dock switch timeout
+  _clearDockSwitchTimeout() {
+    if (this._dockSwitchTimeoutId !== null) {
+      GLib.source_remove(this._dockSwitchTimeoutId);
+      this._dockSwitchTimeoutId = null;
+    }
+  }
+
+  // Finalize a dock switch and release its resources
+  _finishDockSwitch(message) {
+    if (!this._dockSwitch)
+      return;
+
+    this._clearDockSwitchTimeout();
+
+    console.log(
+      `[Dock Toggle] ${message}`
+    );
+
+    Main.notify(
+      "Dash-To-Panel (de)activator",
+      message
+    );
+
+    this._dockSwitch = null;
+    this._dockSwitchGeneration++;
+  }
+
+  // Abort a failed switch and restore the original dock when safe
+  _abortDockSwitch(message) {
+    const pending = this._dockSwitch;
+
+    if (!pending)
+      return;
+
+    console.error(
+      `[Dock Toggle] Aborting switch: ${message}`
+    );
+
+    pending.errorMessage = message;
+    pending.phase = "recovering";
+    this._startDockSwitchTimeout("recovering");
+
+    const manager = Main.extensionManager;
+    const source = manager.lookup(pending.fromUuid);
+    const target = manager.lookup(pending.toUuid);
+
+    if (!source || !target) {
+      this._finishDockSwitch(
+        "Switch failed. A required extension is unavailable."
+      );
+      return;
+    }
+
+    // Never restore the original dock while the target may be active.
+    if (target.state === ExtensionState.ACTIVE) {
+      try {
+        if (!manager.disableExtension(pending.toUuid)) {
+          this._finishDockSwitch(
+            "Switch failed. Could not disable the target dock."
+          );
+        }
+      } catch (error) {
+        console.error(
+          "[Dock Toggle] Target disable failed:",
+          error
+        );
+
+        this._finishDockSwitch(
+          "Switch failed. Could not safely disable the target dock."
+        );
+      }
+
+      return;
+    }
+
+    // Wait for an ongoing target transition.
+    if (
+      target.state === ExtensionState.ACTIVATING ||
+      target.state === ExtensionState.DEACTIVATING
+    )
+      return;
+
+    // An ERROR state does not guarantee that the target is safely stopped.
+    if (target.state === ExtensionState.ERROR) {
+      this._finishDockSwitch(
+        "Switch failed. The target dock is in an error state; automatic recovery was stopped for safety."
+      );
+      return;
+    }
+
+    // The target is now confirmed inactive.
+    if (target.state === ExtensionState.INACTIVE) {
+      if (source.state === ExtensionState.ACTIVE) {
+        this._finishDockSwitch(
+          "Switch failed. The original dock is still active."
+        );
+        return;
+      }
+
+      if (source.state === ExtensionState.INACTIVE) {
+        pending.phase = "restoring";
+        this._startDockSwitchTimeout("restoring");
+
+        try {
+          if (!manager.enableExtension(pending.fromUuid)) {
+            this._finishDockSwitch(
+              "Switch failed. Could not restore the original dock."
+            );
+          }
+        } catch (error) {
+          console.error(
+            "[Dock Toggle] Original dock restoration failed:",
+            error
+          );
+
+          this._finishDockSwitch(
+            "Switch failed. Could not restore the original dock."
+          );
+        }
+      }
+    }
+  }
+
+  // Advance the dock switch when GNOME reports a state change
+  _advanceDockSwitch() {
+    const pending = this._dockSwitch;
+
+    if (!pending)
+      return;
+
+    const manager = Main.extensionManager;
+    const source = manager.lookup(pending.fromUuid);
+    const target = manager.lookup(pending.toUuid);
+
+    if (!source || !target) {
+      this._abortDockSwitch(
+        "A required dock extension is unavailable."
+      );
+      return;
+    }
+
+    // Recovery must be handled separately from normal switching.
+    if (pending.phase === "recovering") {
+      if (target.state === ExtensionState.ACTIVE ||
+          target.state === ExtensionState.ACTIVATING ||
+          target.state === ExtensionState.DEACTIVATING)
+        return;
+
+      if (target.state === ExtensionState.ERROR) {
+        this._finishDockSwitch(
+          "The target dock failed and recovery could not disable it."
+        );
+        return;
+      }
+
+      if (target.state === ExtensionState.INACTIVE) {
+        if (source.state === ExtensionState.ACTIVE) {
+          this._finishDockSwitch(
+            "Switch failed. The original dock has been restored."
+          );
+          return;
+        }
+
+        if (source.state === ExtensionState.INACTIVE) {
+          pending.phase = "restoring";
+          this._startDockSwitchTimeout("restoring");
+
+
+          try {
+            if (!manager.enableExtension(pending.fromUuid)) {
+              this._finishDockSwitch(
+                "Switch failed. Could not restore the original dock."
+              );
+            }
+          } catch (error) {
+            console.error(
+              "[Dock Toggle] Recovery failed:",
+              error
+            );
+
+            this._finishDockSwitch(
+              "Switch failed. Could not restore the original dock."
+            );
+          }
+        }
+      }
+
+      return;
+    }
+
+    if (pending.phase === "restoring") {
+      if (source.state === ExtensionState.ACTIVE) {
+        this._finishDockSwitch(
+          "Switch failed. The original dock has been restored."
+        );
+      } else if (source.state === ExtensionState.ERROR) {
+        this._finishDockSwitch(
+          "Switch failed. The original dock could not be restored."
+        );
+      }
+
+      return;
+    }
+
+    if (
+      source.state === ExtensionState.ERROR ||
+      target.state === ExtensionState.ERROR
+    ) {
+      this._abortDockSwitch(
+        "An extension error interrupted the transition."
+      );
+      return;
+    }
+
+    if (pending.phase === "disabling") {
+      if (source.state !== ExtensionState.INACTIVE)
+        return;
+
+      if (target.state !== ExtensionState.INACTIVE) {
+        this._abortDockSwitch(
+          "The target dock is not inactive."
+        );
+        return;
+      }
+
+      pending.phase = "enabling";
+      this._startDockSwitchTimeout("enabling");
+
+      console.log(
+        `[Dock Toggle] Enabling ${pending.toUuid}.`
+      );
+
+      try {
+        if (!manager.enableExtension(pending.toUuid)) {
+          this._abortDockSwitch(
+            `Could not enable ${pending.toUuid}.`
+          );
+        }
+      } catch (error) {
+        console.error(
+          "[Dock Toggle] Enable request failed:",
+          error
+        );
+
+        this._abortDockSwitch(error.message);
+      }
+
+      return;
+    }
+
+    if (pending.phase === "enabling") {
+      if (target.state !== ExtensionState.ACTIVE)
+        return;
+
+      this._finishDockSwitch(
+        `Switch completed: ${pending.toUuid}.`
+      );
+    }
+  }
+
+  // Handle clicks to show the applications grid
+  _handleClickAction(action) {
+    if (action !== 1)
+      return;
+
     // Prevent rapid successive clicks
     const currentTimestamp = Date.now();
     const clickCooldown = this._settings.get_int("click-cooldown");
-    if (currentTimestamp - this._lastClickTimestamp < clickCooldown) {
-      return; // Exit early, ignore this click
-    }
+
+    if (currentTimestamp - this._lastClickTimestamp < clickCooldown)
+      return;
+
     this._lastClickTimestamp = currentTimestamp;
 
-    switch (action) {
-      case 0: // Show overview
-        Main.overview.toggle();
-        break;
-
-      case 1: // Show apps grid
-        if (Main.overview.visible) {
-          Main.overview.hide();
-        } else {
-          Main.overview.showApps();
-        }
-        break;
-
-      case 2: // Hide visible windows
-        try {
-          let activeWs = global.workspace_manager.get_active_workspace();
-          let wsIndex = activeWs.index();
-
-          // Find minimizable regular windows on this WS
-          let windows = global
-            .get_window_actors()
-            .map((actor) => actor.meta_window)
-            .filter((mw) => {
-              if (!mw) return false;
-              // Check if window can be minimized (not all can)
-              if (!mw.can_minimize()) return false;
-              // Check if window is on the active workspace
-              const onActiveWorkspace =
-                mw.get_workspace() === activeWs || mw.is_on_all_workspaces();
-              if (!onActiveWorkspace) return false;
-              // Check window type
-              const wtype = mw.get_window_type();
-              return (
-                wtype === Meta.WindowType.NORMAL ||
-                wtype === Meta.WindowType.DIALOG ||
-                wtype === Meta.WindowType.MODAL_DIALOG ||
-                wtype === Meta.WindowType.UTILITY
-              );
-            });
-
-          // If there are no windows, do nothing
-          if (windows.length === 0) break;
-
-          const hasVisibleWindows = windows.some((mw) => !mw.minimized);
-          if (hasVisibleWindows) {
-            // If there are visible windows, hide them all
-            const windowsToHide = windows.filter((mw) => !mw.minimized);
-            windowsToHide.forEach((mw) => {
-              mw.minimize();
-            });
-            // Also track them
-            this._desktopHiddenWindows[wsIndex] = windowsToHide;
-          } else {
-            // Else, restore the windows we previously hid
-            (this._desktopHiddenWindows[wsIndex] || []).forEach((mw) => {
-              if (mw?.minimized) mw.unminimize();
-            });
-            this._desktopHiddenWindows[wsIndex] = [];
-          }
-        } catch (e) {
-          console.error("Failed to hide/show visible windows:", e);
-          Main.notify("Top Panel Logo", "Failed to hide/show visible windows");
-        }
-        break;
-
-      case 3: // Launch system monitor
-        try {
-          GLib.spawn_command_line_async("gnome-system-monitor");
-        } catch (e) {
-          console.error("Failed to launch system monitor:", e);
-          Main.notifyError(
-            "Top Panel Logo",
-            `Failed to Launch System Monitor: ${e.message}`,
-          );
-        }
-        break;
-
-      case 4: // Launch app
-        try {
-          const appCommand = this._settings.get_string(
-            clickType === "left" ? "left-click-app" : "right-click-app",
-          );
-          if (!appCommand || appCommand === "") {
-            Main.notify(
-              "Top Panel Logo",
-              "Please set an App to Launch in the extension preferences",
-            );
-            return;
-          }
-          GLib.spawn_command_line_async(appCommand);
-        } catch (e) {
-          console.error(`Failed to launch app on ${clickType} click:`, e);
-          Main.notifyError(
-            "Top Panel Logo",
-            `Failed to Launch App: ${e.message}`,
-          );
-        }
-        break;
-
-      case 5: // Run custom shell command
-        try {
-          const customCommand = this._settings.get_string(
-            clickType === "left"
-              ? "left-custom-command"
-              : "right-custom-command",
-          );
-          if (!customCommand || customCommand === "") {
-            Main.notify(
-              "Top Panel Logo",
-              "Please set a Custom Command in the extension preferences",
-            );
-            break;
-          }
-          console.log(`Running custom command: ${customCommand}`);
-          GLib.spawn_command_line_async(customCommand);
-        } catch (e) {
-          console.error(
-            `Failed to run custom command on ${clickType} click:`,
-            e,
-          );
-          Main.notifyError(
-            "Top Panel Logo",
-            `Failed to run Custom Command: ${e.message}`,
-          );
-        }
-        break;
-
-      case 6: // Do nothing
-        break;
-
-      case 7: // Visit custom website
-        try {
-          let url = this._settings.get_string(
-            clickType === "left"
-              ? "left-custom-website"
-              : "right-custom-website",
-          );
-          if (!url || url.trim() === "") {
-            console.log("No Website URL configured");
-            Main.notify(
-              "Top Panel Logo",
-              "Please set a Website URL in the extension preferences",
-            );
-            return;
-          }
-          let appInfo = Gio.AppInfo.get_default_for_type("text/html", false);
-          if (appInfo) {
-            appInfo.launch_uris([url], null, null);
-          } else {
-            console.error("No default web browser found");
-            Main.notify("Top Panel Logo", "No default web browser found");
-          }
-        } catch (e) {
-          console.error("Failed to Open Website:", e);
-          Main.notifyError(
-            "Top Panel Logo",
-            `Failed to Open Website: ${e.message}`,
-          );
-        }
-        break;
-
-      case 8: // Open custom folder
-        try {
-          let pathStr = this._settings.get_string(
-            clickType === "left" ? "left-custom-folder" : "right-custom-folder",
-          );
-          const homeDir = GLib.get_home_dir();
-          if (!pathStr || pathStr.trim() === "") {
-            pathStr = homeDir;
-          }
-          const absolutePath =
-            pathStr.startsWith("~/") || pathStr === "~"
-              ? pathStr.replace("~", homeDir)
-              : pathStr;
-          let file = Gio.File.new_for_path(absolutePath);
-          if (!file.query_exists(null)) {
-            console.log(
-              `Folder does not exist: ${absolutePath}, falling back to home`,
-            );
-            Main.notify(
-              "Top Panel Logo",
-              `Folder does not exist, opening home directory instead`,
-            );
-            file = Gio.File.new_for_path(homeDir);
-          }
-          let appInfo = Gio.AppInfo.get_default_for_type(
-            "inode/directory",
-            false,
-          );
-          if (appInfo) {
-            appInfo.launch([file], null);
-          } else {
-            console.error("No default file manager found");
-            Main.notify("Top Panel Logo", "No default file manager found");
-          }
-        } catch (e) {
-          console.error("Failed to Open Folder:", e);
-          Main.notifyError(
-            "Top Panel Logo",
-            `Failed to Open Folder: ${e.message}`,
-          );
-        }
-        break;
+    if (Main.overview.visible) {
+      Main.overview.hide();
+    } else {
+      Main.overview.showApps();
     }
   }
 
   // Called when extension is disabled by the user
   disable() {
+    // Invalidate pending dock switch operations.
+    this._dockSwitchGeneration++;
+
+    // Remove any pending timeout.
+    this._clearDockSwitchTimeout();
+
+    // Release the switch state.
+    this._dockSwitch = null;
+
+    if (this._extensionStateChangedId) {
+      Main.extensionManager.disconnect(
+        this._extensionStateChangedId
+      );
+      this._extensionStateChangedId = null;
+    }
+
     if (this._settingsChangedHandlers) {
       this._settingsChangedHandlers.forEach((handler) =>
         this._settings.disconnect(handler),
       );
       this._settingsChangedHandlers = null;
     }
-
-    this._desktopHiddenWindows = [];
 
     if (this._buttonPressHandler) {
       this._panelButton.disconnect(this._buttonPressHandler);

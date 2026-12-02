@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist gettext-domain="gnome-shell-extensions">
+  <schema id="org.gnome.shell.extensions.dash-to-panel-de-activator" path="/org.gnome.shell.extensions.dash-to-panel-de-activator/">
+  
+    <key type="s" name="icon-path">
+      <default>''</default>
+      <summary>Path to the icon</summary>
+      <description>Full path to the icon file to be displayed in the top panel. If empty, uses the bundled 'gnome-foot.svg' icon</description>
+    </key>
+    
+    <key type="s" name="icon-position">
+      <default>'left'</default>
+      <summary>Icon Position</summary>
+      <description>Position of the icon in the top panel: left, center, or right</description>
+    </key>
+    
+    <key type="i" name="icon-order">
+      <default>0</default>
+      <summary>Icon Order</summary>
+      <description>Order of the icon within its panel position</description>
+    </key>
+
+    <key type="i" name="icon-size">
+      <default>32</default>
+      <summary>Icon Size</summary>
+      <description>Size of the icon (px)</description>
+    </key>
+    
+    <key type="i" name="horizontal-padding">
+      <default>4</default>
+      <summary>Horizontal Padding</summary>
+      <description>Padding around the icon (px)</description>
+    </key>
+
+    <key name="background-mode" type="s">
+      <default>"transparent"</default>
+      <summary>Background mode</summary>
+      <description>Either "transparent" or "custom"</description>
+    </key>
+
+    <key name="background-color" type="s">
+      <default>"#ffffff"</default>
+      <summary>Custom background color</summary>
+      <description>Hex color code (e.g. #RRGGBB)</description>
+    </key>
+
+    <key name="background-opacity" type="i">
+      <default>30</default>
+      <summary>Background opacity</summary>
+      <description>Opacity percentage (0–100)</description>
+    </key>
+
+    <key type="i" name="click-cooldown">
+      <default>300</default>
+      <summary>Click cooldown</summary>
+      <description>Minimum delay between click actions (ms)</description>
+    </key>
+
+  </schema>
+</schemalist>
