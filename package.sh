@@ -1,12 +1,96 @@
 #!/bin/bash
-set -e
-UUID=$(basename "$(pwd)")
+set -euo pipefail
 
-echo "Packing extension for release..."
-gnome-extensions pack --force \
-  --extra-source=LICENSE \
-  --extra-source=README.md \
-  --extra-source=adwaita-view-app-grid-symbolic.svg \
-  --out-dir=.
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 
-echo "Package ready: $(pwd)/${UUID}.shell-extension.zip"
+UUID="dash-to-panel-de-activator@beedooyaj.github.com"
+PACKAGE="$SCRIPT_DIR/$UUID.shell-extension.zip"
+
+STAGING_ROOT="$(mktemp -d)"
+trap 'rm -rf "$STAGING_ROOT"' EXIT
+
+STAGING_DIR="$STAGING_ROOT/$UUID"
+
+echo "Preparing extension package..."
+
+# Verify UUID
+if ! grep -Fq "\"uuid\": \"$UUID\"" "$SCRIPT_DIR/metadata.json"; then
+    echo "Error: Incorrect UUID in metadata.json."
+    exit 1
+fi
+
+# Verify required files
+FILES=(
+    extension.js
+    prefs.js
+    metadata.json
+    README.md
+    adwaita-view-app-grid-symbolic.svg
+    LICENSES/GPL-3.0-or-later
+    LICENSES/CC-BY-SA-3.0-US
+    schemas/org.gnome.shell.extensions.dash-to-panel-de-activator.gschema.xml
+)
+
+for FILE in "${FILES[@]}"; do
+    if [[ ! -f "$SCRIPT_DIR/$FILE" ]]; then
+        echo "Error: Missing file: $FILE"
+        exit 1
+    fi
+done
+
+mkdir -p "$STAGING_DIR"
+
+cp "$SCRIPT_DIR/extension.js" "$STAGING_DIR/"
+cp "$SCRIPT_DIR/prefs.js" "$STAGING_DIR/"
+cp "$SCRIPT_DIR/metadata.json" "$STAGING_DIR/"
+cp -a "$SCRIPT_DIR/schemas" "$STAGING_DIR/"
+
+echo "Packing GNOME extension..."
+
+gnome-extensions pack \
+    --force \
+    --out-dir="$STAGING_ROOT" \
+    "$STAGING_DIR"
+
+GENERATED_PACKAGE="$STAGING_ROOT/$UUID.shell-extension.zip"
+
+if [[ ! -s "$GENERATED_PACKAGE" ]]; then
+    echo "Error: GNOME package generation failed."
+    exit 1
+fi
+
+echo "Adding documentation, icon and licenses..."
+
+(
+    cd "$SCRIPT_DIR"
+    zip -q -r "$GENERATED_PACKAGE" \
+        README.md \
+        adwaita-view-app-grid-symbolic.svg \
+        LICENSES
+)
+
+# Verify archive contents
+REQUIRED_ENTRIES=(
+    metadata.json
+    extension.js
+    prefs.js
+    README.md
+    adwaita-view-app-grid-symbolic.svg
+    LICENSES/GPL-3.0-or-later
+    LICENSES/CC-BY-SA-3.0-US
+    schemas/org.gnome.shell.extensions.dash-to-panel-de-activator.gschema.xml
+)
+
+for ENTRY in "${REQUIRED_ENTRIES[@]}"; do
+    if ! unzip -Z1 "$GENERATED_PACKAGE" | grep -Fxq "$ENTRY"; then
+        echo "Error: Missing archive entry: $ENTRY"
+        exit 1
+    fi
+done
+
+# Replace existing package only after successful verification
+mv -f "$GENERATED_PACKAGE" "$PACKAGE"
+
+echo "Package verified successfully."
+echo "Package ready: $PACKAGE"
+
