@@ -26,8 +26,8 @@ FILES=(
     metadata.json
     README.md
     adwaita-view-app-grid-symbolic.svg
-    LICENSES/GPL-3.0-or-later
-    LICENSES/CC-BY-SA-3.0-US
+    GPL-3.0-or-later
+    CC-BY-SA-3.0-US
     schemas/org.gnome.shell.extensions.dash-to-panel-de-activator.gschema.xml
 )
 
@@ -49,6 +49,10 @@ echo "Packing GNOME extension..."
 
 gnome-extensions pack \
     --force \
+    --extra-source="$SCRIPT_DIR/README.md" \
+    --extra-source="$SCRIPT_DIR/adwaita-view-app-grid-symbolic.svg" \
+    --extra-source="$SCRIPT_DIR/GPL-3.0-or-later" \
+    --extra-source="$SCRIPT_DIR/CC-BY-SA-3.0-US" \
     --out-dir="$STAGING_ROOT" \
     "$STAGING_DIR"
 
@@ -59,15 +63,6 @@ if [[ ! -s "$GENERATED_PACKAGE" ]]; then
     exit 1
 fi
 
-echo "Adding documentation, icon and licenses..."
-
-(
-    cd "$SCRIPT_DIR"
-    zip -q -r "$GENERATED_PACKAGE" \
-        README.md \
-        adwaita-view-app-grid-symbolic.svg \
-        LICENSES
-)
 
 # Verify archive contents
 REQUIRED_ENTRIES=(
@@ -76,8 +71,8 @@ REQUIRED_ENTRIES=(
     prefs.js
     README.md
     adwaita-view-app-grid-symbolic.svg
-    LICENSES/GPL-3.0-or-later
-    LICENSES/CC-BY-SA-3.0-US
+    GPL-3.0-or-later
+    CC-BY-SA-3.0-US
     schemas/org.gnome.shell.extensions.dash-to-panel-de-activator.gschema.xml
 )
 
