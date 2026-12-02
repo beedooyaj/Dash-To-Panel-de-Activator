@@ -44,7 +44,7 @@ export default class TopPanelLogoExtension extends Extension {
     // If empty, use bundled default, otherwise use user's path
     const finalIconPath =
       iconPath === "" || iconPath === "/"
-        ? this.path + "/gnome-foot.svg"
+        ? this.path + "/adwaita-view-app-grid-symbolic.svg"
         : iconPath;
 
     let icon = null;

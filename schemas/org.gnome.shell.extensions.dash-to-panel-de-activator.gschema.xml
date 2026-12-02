@@ -5,7 +5,7 @@
     <key type="s" name="icon-path">
       <default>''</default>
       <summary>Path to the icon</summary>
-      <description>Full path to the icon file to be displayed in the top panel. If empty, uses the bundled 'gnome-foot.svg' icon</description>
+      <description>Full path to the icon file to be displayed in the top panel. If empty, uses the bundled 'adwaita-view-app-grid-symbolic.svg' icon</description>
     </key>
     
     <key type="s" name="icon-position">
