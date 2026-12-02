@@ -195,7 +195,7 @@ export default class TopPanelLogoExtension extends Extension {
     this._lastClickTimestamp = 0;
 
     // Create button
-    this._panelButton = new PanelMenu.Button(0.0, this.metadata.name, true);
+    this._panelButton = new PanelMenu.Button(0.0, this.metadata.name);
 
     // Create the dock toggle information menu.
     const language = GLib.get_language_names()[0] ?? "en";
