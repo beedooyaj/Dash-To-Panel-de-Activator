@@ -605,6 +605,34 @@ export default class TopPanelLogoPreferences extends ExtensionPreferences {
     cooldownRow.add_suffix(cooldownSpin);
     clickCooldownGroup.add(cooldownRow);
 
+    // === DOCK SWITCHING ===
+    const dockSwitchGroup = new Adw.PreferencesGroup({
+      title: "Dock Switching",
+    });
+    prefsBox.append(dockSwitchGroup);
+
+    const dockSwitchRow = new Adw.ActionRow({
+      title: "Switch Dock",
+      subtitle: "Toggle between Dash-to-Panel and Ubuntu Dock",
+    });
+
+    const dockSwitchButton = new Gtk.Button({
+      label: "Switch",
+      valign: Gtk.Align.CENTER,
+      css_classes: ["suggested-action"],
+    });
+
+    dockSwitchButton.connect("clicked", () => {
+      const currentRequest = settings.get_int("toggle-request");
+      settings.set_int(
+        "toggle-request",
+        currentRequest === 2147483647 ? 0 : currentRequest + 1
+      );
+    });
+
+    dockSwitchRow.add_suffix(dockSwitchButton);
+    dockSwitchGroup.add(dockSwitchRow);
+
     // === RESTORE DEFAULTS ===
     const restoreDefaultsGroup = new Adw.PreferencesGroup();
     page.add(restoreDefaultsGroup);

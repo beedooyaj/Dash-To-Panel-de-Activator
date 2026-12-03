@@ -223,6 +223,7 @@ export default class TopPanelLogoExtension extends Extension {
 
     // Watch for relevant settings changes and update icon when needed
     this._settingsChangedHandlers = [
+      this._settings.connect("changed::toggle-request", () => this._toggleDock()),
       this._settings.connect("changed::icon-path", () => this._updateIcon()),
       this._settings.connect("changed::icon-size", () => this._updateIcon()),
       this._settings.connect("changed::horizontal-padding", () =>
