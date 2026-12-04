@@ -37,6 +37,14 @@ import { ExtensionState } from
 const DTP_UUID = "dash-to-panel@jderose9.github.com";
 const DOCK_UUID = "ubuntu-dock@ubuntu.com";
 
+
+function isInactiveState(state) {
+  return (
+    state === ExtensionState.INACTIVE ||
+    state === ExtensionState.INITIALIZED
+  );
+}
+
 // Main extension class
 export default class TopPanelLogoExtension extends Extension {
   // Updates the icon's path, size and padding
@@ -247,7 +255,7 @@ export default class TopPanelLogoExtension extends Extension {
     ];
 
     // Handle mouse click events (left/right click)
-    this._buttonPressHandler = this._panelButton.connect(
+    this._buttonPressHandler = this._panelButton.connect_after(
       "button-press-event",
       (_actor, event) => {
         const button = event.get_button();
@@ -255,10 +263,10 @@ export default class TopPanelLogoExtension extends Extension {
         if (button === Clutter.BUTTON_PRIMARY) {
           this._panelButton.menu.close();
           this._handleClickAction(1);
-        } else if (button === Clutter.BUTTON_SECONDARY) {
-          this._panelButton.menu.toggle();
         }
 
+        // PanelMenu.Button handles menu toggling in its vfunc_event().
+        // Do not toggle the menu a second time here.
         return Clutter.EVENT_STOP;
       }
     );
@@ -280,6 +288,7 @@ export default class TopPanelLogoExtension extends Extension {
 
   // Start switching between Dash-to-Panel and Ubuntu Dock
   _toggleDock() {
+    console.log("[Dock Toggle] Toggle requested.");
     if (this._dockSwitch) {
       console.log(
         "[Dock Toggle] A switch is already in progress."
@@ -320,21 +329,21 @@ export default class TopPanelLogoExtension extends Extension {
 
     if (
       dtp.state === ExtensionState.ACTIVE &&
-      dock.state === ExtensionState.INACTIVE
+      isInactiveState(dock.state)
     ) {
       fromUuid = DTP_UUID;
       toUuid = DOCK_UUID;
     } else if (
       dock.state === ExtensionState.ACTIVE &&
-      dtp.state === ExtensionState.INACTIVE
+      isInactiveState(dtp.state)
     ) {
       fromUuid = DOCK_UUID;
       toUuid = DTP_UUID;
     } else {
-      Main.notify(
-        "Dash-To-Panel (de)activator",
-        "The dock states are inconsistent."
-      );
+      const message =
+        `Inconsistent dock states: Dash-to-Panel=${dtp.state}, Ubuntu Dock=${dock.state}.`;
+      console.error(`[Dock Toggle] ${message}`);
+      Main.notify("Dash-To-Panel (de)activator", message);
       return;
     }
 
@@ -518,7 +527,7 @@ export default class TopPanelLogoExtension extends Extension {
     }
 
     // The target is now confirmed inactive.
-    if (target.state === ExtensionState.INACTIVE) {
+    if (isInactiveState(target.state)) {
       if (source.state === ExtensionState.ACTIVE) {
         this._finishDockSwitch(
           "Switch failed. The original dock is still active."
@@ -526,7 +535,7 @@ export default class TopPanelLogoExtension extends Extension {
         return;
       }
 
-      if (source.state === ExtensionState.INACTIVE) {
+      if (isInactiveState(source.state)) {
         pending.phase = "restoring";
         this._startDockSwitchTimeout("restoring");
 
@@ -582,7 +591,7 @@ export default class TopPanelLogoExtension extends Extension {
         return;
       }
 
-      if (target.state === ExtensionState.INACTIVE) {
+      if (isInactiveState(target.state)) {
         if (source.state === ExtensionState.ACTIVE) {
           this._finishDockSwitch(
             "Switch failed. The original dock has been restored."
@@ -590,7 +599,7 @@ export default class TopPanelLogoExtension extends Extension {
           return;
         }
 
-        if (source.state === ExtensionState.INACTIVE) {
+        if (isInactiveState(source.state)) {
           pending.phase = "restoring";
           this._startDockSwitchTimeout("restoring");
 
@@ -642,10 +651,10 @@ export default class TopPanelLogoExtension extends Extension {
     }
 
     if (pending.phase === "disabling") {
-      if (source.state !== ExtensionState.INACTIVE)
+      if (!isInactiveState(source.state))
         return;
 
-      if (target.state !== ExtensionState.INACTIVE) {
+      if (!isInactiveState(target.state)) {
         this._abortDockSwitch(
           "The target dock is not inactive."
         );
