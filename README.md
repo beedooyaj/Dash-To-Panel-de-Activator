@@ -50,3 +50,25 @@ The extension is distributed under the GNU General Public License version 3 or l
 The bundled Adwaita icon is distributed under CC BY-SA 3.0 US.
 
 The complete license texts are provided in the LICENSES directory.
+
+## INSTALLATION AND SESSION RELOAD / INSTALLATION ET RECONNEXION
+
+### Français
+
+Depuis une copie clonée du dépôt :
+
+    bash package.sh
+    gnome-extensions install dash-to-panel-de-activator@beedooyaj.github.com.shell-extension.zip
+    gnome-extensions enable dash-to-panel-de-activator@beedooyaj.github.com
+
+**Important :** après installation, si l'extension ne semble pas chargée correctement, fermez votre session GNOME puis ouvrez-la à nouveau avant de tester. Cette reconnexion est particulièrement importante lors du remplacement d'une version déjà installée.
+
+### English
+
+From a cloned copy of the repository:
+
+    bash package.sh
+    gnome-extensions install dash-to-panel-de-activator@beedooyaj.github.com.shell-extension.zip
+    gnome-extensions enable dash-to-panel-de-activator@beedooyaj.github.com
+
+**Important:** after installation, if the extension does not appear to load correctly, log out of your GNOME session and log back in before testing. This is particularly important when replacing an existing installation.

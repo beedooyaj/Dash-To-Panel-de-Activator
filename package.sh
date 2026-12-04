@@ -89,3 +89,10 @@ mv -f "$GENERATED_PACKAGE" "$PACKAGE"
 echo "Package verified successfully."
 echo "Package ready: $PACKAGE"
 
+
+echo
+echo "===== SESSION RELOAD NOTICE ====="
+echo "FR : Après installation, si nécessaire, fermez puis rouvrez votre session GNOME avant de tester."
+echo "EN : After installation, if necessary, log out and back into your GNOME session before testing."
+echo "FR : Cette reconnexion est particulièrement importante lors du remplacement d'une version existante."
+echo "EN : This is particularly important when replacing an existing installation."
