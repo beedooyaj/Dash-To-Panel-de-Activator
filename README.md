@@ -61,7 +61,7 @@ Depuis une copie clonée du dépôt :
     gnome-extensions install dash-to-panel-de-activator@beedooyaj.github.com.shell-extension.zip
     gnome-extensions enable dash-to-panel-de-activator@beedooyaj.github.com
 
-**Important :** après installation, si l'extension ne semble pas chargée correctement, fermez votre session GNOME puis ouvrez-la à nouveau avant de tester. Cette reconnexion est particulièrement importante lors du remplacement d'une version déjà installée.
+**Important :** après installation, si l'extension ne semble pas chargée correctement, fermez votre session GNOME puis ouvrez-la à nouveau DEUX FOIS avant de tester. En cas d'anomalie, notamment si Ubuntu Dock ne se réactive pas correctement quand vous utilisez le bouton de bascule que l'extension vous apporte, allez dans votre gestionnaire d'extensions, activez manuelement Ubuntu Dock, puis que ça semble bien fonctionner ou non, activez Dash To Panel qui désactivera sans faille Ubuntu Dock, suite à quoi vous pourrez constater le bon fonctionnement de vos docks et de la bascule qui vous est proposée ici.
 
 ### English
 
@@ -71,4 +71,4 @@ From a cloned copy of the repository:
     gnome-extensions install dash-to-panel-de-activator@beedooyaj.github.com.shell-extension.zip
     gnome-extensions enable dash-to-panel-de-activator@beedooyaj.github.com
 
-**Important:** after installation, if the extension does not appear to load correctly, log out of your GNOME session and log back in before testing. This is particularly important when replacing an existing installation.
+**Important:** After installation, if the extension does not seem to be loading correctly, log out of GNOME and log back in TWO TIMES before testing. you encounter any issues—particularly if Ubuntu Dock does not reactivate properly when you use the toggle button provided by the extension—go to your extension manager, manually enable Ubuntu Dock, and then, regardless of whether it seems to be working properly or not, enable Dash To Panel, which will reliably disable Ubuntu Dock. After that, you’ll be able to verify that your docks and the toggle provided here are working properly.
