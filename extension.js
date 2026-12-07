@@ -43,6 +43,8 @@ const SWITCH_RESUME_WINDOW_MS = 20000;
 // Longest wait for GNOME Shell to finish recording a disabled extension.
 const SETTLE_TIMEOUT_MS = 2000;
 
+// Delay before the context menu closes by itself when it is not hovered.
+const MENU_AUTO_CLOSE_MS = 5000;
 
 function isInactiveState(state) {
   return (
@@ -137,10 +139,14 @@ export default class TopPanelLogoExtension extends Extension {
           ? Main.panel._rightBox
           : Main.panel._leftBox;
 
-    const currentParent = this._panelButton.get_parent();
+    // A PanelMenu.Button lives inside its own container (St.Bin): it is the
+    // container that sits in the panel box, and the Shell registers the
+    // button's menu (outside click, Escape) only through addToStatusArea().
+    const container = this._panelButton.container;
+    const currentParent = container.get_parent();
 
-    // Initial add
-    if (!currentParent) {
+    // Initial add, through the Shell so the menu is registered
+    if (!Main.panel.statusArea[this.uuid]) {
       Main.panel.addToStatusArea(
         this.uuid,
         this._panelButton,
@@ -150,20 +156,20 @@ export default class TopPanelLogoExtension extends Extension {
       return;
     }
 
-    // If already in correct container, check order
+    // If already in correct box, check order
     if (currentParent === targetContainer) {
       const currentIndex = targetContainer
         .get_children()
-        .indexOf(this._panelButton);
+        .indexOf(container);
       if (currentIndex !== iconOrder) {
-        targetContainer.set_child_at_index(this._panelButton, iconOrder);
+        targetContainer.set_child_at_index(container, iconOrder);
       }
       return;
     }
 
-    // Else, move to correct container
-    currentParent.remove_child(this._panelButton);
-    targetContainer.insert_child_at_index(this._panelButton, iconOrder);
+    // Else, move the container to the correct box
+    currentParent?.remove_child(container);
+    targetContainer.insert_child_at_index(container, iconOrder);
   }
 
   // Updates the button's background color or transparency
@@ -212,6 +218,7 @@ export default class TopPanelLogoExtension extends Extension {
 
     // Remember last click time for preventing rapid succesive clicks
     this._lastClickTimestamp = 0;
+    this._menuAutoCloseId = null;
 
     // Create button
     this._panelButton = new PanelMenu.Button(0.0, this.metadata.name);
@@ -230,6 +237,24 @@ export default class TopPanelLogoExtension extends Extension {
     });
 
     this._panelButton.menu.addMenuItem(switchItem);
+
+    // Close the menu by itself after a few seconds, unless the pointer is on it.
+    this._panelButton.menu.connect("open-state-changed", (_menu, open) => {
+      if (open)
+        this._startMenuAutoClose();
+      else
+        this._clearMenuAutoClose();
+    });
+
+    switchItem.connect("notify::hover", () => {
+      if (!this._panelButton?.menu.isOpen)
+        return;
+
+      if (switchItem.hover)
+        this._clearMenuAutoClose();
+      else
+        this._startMenuAutoClose();
+    });
 
     // Create icon and add it to button
     this._updateIcon();
@@ -368,10 +393,20 @@ export default class TopPanelLogoExtension extends Extension {
       fromUuid = DOCK_UUID;
       toUuid = DTP_UUID;
     } else {
-      const message =
+      const details =
         `Inconsistent dock states: Dash-to-Panel=${dtp.state}, Ubuntu Dock=${dock.state}.`;
-      console.error(`[Dock Toggle] ${message}`);
-      Main.notify("Dash-To-Panel (de)activator", message);
+      console.error(`[Dock Toggle] ${details}`);
+
+      const inError =
+        dtp.state === ExtensionState.ERROR ||
+        dock.state === ExtensionState.ERROR;
+
+      Main.notify(
+        "Dash-To-Panel (de)activator",
+        inError
+          ? "A dock extension is in an error state. Log out and back in, then try again."
+          : details
+      );
       return;
     }
 
@@ -487,6 +522,7 @@ export default class TopPanelLogoExtension extends Extension {
       message
     );
 
+    this._clearSettling(this._dockSwitch);
     this._dockSwitch = null;
     this._dockSwitchGeneration++;
   }
@@ -503,6 +539,7 @@ export default class TopPanelLogoExtension extends Extension {
     );
 
     pending.errorMessage = message;
+    this._clearSettling(pending);
     pending.phase = "recovering";
     this._startDockSwitchTimeout("recovering");
 
@@ -802,6 +839,8 @@ export default class TopPanelLogoExtension extends Extension {
       this._touchHandler = null;
     }
 
+    this._clearMenuAutoClose();
+
     // Remove the button from the panel
     this._panelButton?.destroy();
     this._panelButton = null;
@@ -916,6 +955,30 @@ export default class TopPanelLogoExtension extends Extension {
     if (settle.timeoutId) {
       GLib.source_remove(settle.timeoutId);
       settle.timeoutId = 0;
+    }
+  }
+
+  // Close the context menu after a few seconds, unless the pointer is on it.
+  _startMenuAutoClose() {
+    this._clearMenuAutoClose();
+
+    this._menuAutoCloseId = GLib.timeout_add(
+      GLib.PRIORITY_DEFAULT,
+      MENU_AUTO_CLOSE_MS,
+      () => {
+        this._menuAutoCloseId = null;
+        this._panelButton?.menu.close();
+
+        return GLib.SOURCE_REMOVE;
+      }
+    );
+  }
+
+  // Cancel the automatic closing of the context menu.
+  _clearMenuAutoClose() {
+    if (this._menuAutoCloseId) {
+      GLib.source_remove(this._menuAutoCloseId);
+      this._menuAutoCloseId = null;
     }
   }
 }

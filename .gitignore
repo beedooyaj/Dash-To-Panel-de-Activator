@@ -1,3 +1,6 @@
 
 # Generated extension packages
 *.shell-extension.zip
+
+# Compiled GSettings schemas (generated at install)
+schemas/gschemas.compiled

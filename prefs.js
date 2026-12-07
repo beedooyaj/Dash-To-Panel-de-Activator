@@ -50,18 +50,6 @@ const toAbsolutePath = (displayPath) => {
   return displayPath;
 };
 
-// Helper for Flatpak detection
-const extractFlatpakId = (execLine, fallbackId) => {
-  let clean = execLine.replace(/%[fFuUdDnNickvm]/g, "").trim();
-  let parts = clean.split(/\s+/);
-  let idx = parts.findIndex((p) => p.endsWith("flatpak") || p === "flatpak");
-  if (idx === -1 || parts[idx + 1] !== "flatpak run") return null;
-  for (let i = idx + 2; i < parts.length; i++) {
-    if (!parts[i].startsWith("-")) return parts[i];
-  }
-  return fallbackId;
-};
-
 // === MAIN CLASS ===
 export default class TopPanelLogoPreferences extends ExtensionPreferences {
   fillPreferencesWindow(window) {
@@ -87,36 +75,16 @@ export default class TopPanelLogoPreferences extends ExtensionPreferences {
       "left";
 
     const iconOrder =
-      settings.get_int("icon-order") ||
-      settings.settings_schema
-        .get_key("icon-order")
-        .get_default_value()
-        .unpack() ||
-      0;
+      settings.get_int("icon-order");
 
     const iconSize =
-      settings.get_int("icon-size") ||
-      settings.settings_schema
-        .get_key("icon-size")
-        .get_default_value()
-        .unpack() ||
-      32;
+      settings.get_int("icon-size");
 
     const iconPadding =
-      settings.get_int("horizontal-padding") ||
-      settings.settings_schema
-        .get_key("horizontal-padding")
-        .get_default_value()
-        .unpack() ||
-      4;
+      settings.get_int("horizontal-padding");
 
     const cooldownDelay =
-      settings.get_int("click-cooldown") ||
-      settings.settings_schema
-        .get_key("click-cooldown")
-        .get_default_value()
-        .unpack() ||
-      300;
+      settings.get_int("click-cooldown");
 
     // Create preferences page and main group container
     const page = new Adw.PreferencesPage();
@@ -401,12 +369,7 @@ export default class TopPanelLogoPreferences extends ExtensionPreferences {
       "#ffffff";
 
     const backgroundOpacity =
-      settings.get_int("background-opacity") ||
-      settings.settings_schema
-        .get_key("background-opacity")
-        .get_default_value()
-        .unpack() ||
-      30;
+      settings.get_int("background-opacity");
 
     // Background Mode
     const modeRow = new Adw.ComboRow({ title: "Background Color" });
