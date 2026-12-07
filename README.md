@@ -1,74 +1,64 @@
-Dash-To-Panel (de)activator
+# Dash-To-Panel (de)activator
 
-A GNOME Shell extension for switching between Dash to Panel and the Ubuntu Dock.
+[Français](README.fr.md)
 
-Features
-Toggle between Dash to Panel and Ubuntu Dock from the top panel.
-Customizable panel icon, position and size.
-Configurable left-click and right-click actions.
-Support for launching applications, commands, websites and folders.
-Built-in Adwaita application grid icon.
-Requirements
-GNOME Shell 46
-Dash to Panel
-Ubuntu Dock
-Installation
+Easily switch from Dash to Panel to the native Ubuntu Dock, and back, with an icon in your panel.
 
-Clone the repository:
+## Why would you need it?
 
-bash
-git clone https://github.com/beedooyaj/Dash-To-Panel-de-Activator.git
+On several versions of Ubuntu, turning Dash to Panel off in the Extensions manager does not always bring Ubuntu Dock back properly. This extension handles the switch. To do so it provides a "Switch" button in its preferences and an icon in your top (upper) or bottom (lower) panel; a left click on it will also serve you every day to open the Apps Grid.
 
+## Compatibility
 
-Install the extension using the provided packaging script or copy it to your local GNOME Shell extensions directory.
+- Ubuntu 24.04, GNOME Shell 46, Wayland.
+- [Dash to Panel](https://github.com/home-sweet-gnome/dash-to-panel) must be installed. Ubuntu Dock comes with Ubuntu.
 
-Credits and licensing
+## Installation
 
-Derived from the original and highly recommended Top Panel Logo GNOME Shell extension by jmpegi, with substantial modifications by beedooyaj.
+From a clone of this repository:
 
-The bundled default application icon comes from the GNOME Adwaita icon theme.
+```
+bash package.sh
+gnome-extensions install --force dash-to-panel-de-activator@beedooyaj.github.com.shell-extension.zip
+```
 
-See LICENSE and LICENSES/ for licensing information.
+Then **log out and log back in**: under Wayland, GNOME Shell typically only loads newly installed extensions at login. After that, enable Dash To Panel (de)Activator manually in your Extensions manager, or with this command:
 
-## Credits and licensing
+```
+gnome-extensions enable dash-to-panel-de-activator@beedooyaj.github.com
+```
 
-### Adwaita application-grid icon
+## Usage
 
-The bundled application-grid icon is derived from the GNOME Adwaita Icon Theme.
+- By default, Dash To Panel (de)Activator places a customizable icon 𓃑 towards the right of your panel. It brings two functions:
+  - a left click, handy every day, shows the Apps Grid;
+  - the right-click context menu lets you switch from Dash to Panel to Ubuntu Dock, and back, without incident. The switch takes a second or two.
+- The "Switch" button in the extension's preferences offers the same switch.
+- Other preferences: icon, size, position (left, centre, right) and order adjustments within the panel, background.
 
-- Original project: GNOME Project
-- Original filename: view-app-grid-symbolic.svg
-- Source: https://raw.githubusercontent.com/GNOME/adwaita-icon-theme/2066120e58cf17939ac337dccfc1b67047dd19e3/Adwaita/symbolic/actions/view-app-grid-symbolic.svg
-- Source revision: 2066120e58cf17939ac337dccfc1b67047dd19e3
-- Attribution: GNOME Project (https://www.gnome.org/)
-- License: Creative Commons Attribution-ShareAlike 3.0 United States (CC BY-SA 3.0 US).
+Coming soon: new options, still under construction, will let you swap the actions of the left and right clicks, and replace the Apps Grid function with others, at least as many as in Top Panel Logo, the extension this fork is derived from. The icon in the panel will become optional.
 
-### Licenses
+## Troubleshooting
 
-The extension is distributed under the GNU General Public License version 3 or later (GPL-3.0-or-later).
+- If the extension does not appear after installation: log out and back in.
+- If an extension, notably Ubuntu Dock, is in an error state (red cross in the Extensions manager, or a notification): please note what you observe, tell me as best you can, log out and back in, then try again.
+- For any anomaly in the Extensions manager: likewise, please note what you observe and tell me as best you can, then simply log out and back in.
 
-The bundled Adwaita icon is distributed under CC BY-SA 3.0 US.
+## For developers
 
-The complete license texts are provided in the LICENSES directory.
+- `bash package.sh` builds the zip and checks its content. `gnome-extensions install` compiles the settings schema.
+- If you copy the folder instead of installing the zip, run `glib-compile-schemas schemas/` in it. The compiled schema is not tracked in git.
+- If you fork this project, please change the `uuid` in `metadata.json` (and in `package.sh`) and the settings schema id, so that it does not conflict with this extension.
+- Feel free to contact me.
 
-## INSTALLATION AND SESSION RELOAD / INSTALLATION ET RECONNEXION
+## Support, without urgency
 
-### Français
+Please write to me with patience: my reply may take up to a month. Thank you in advance!
+beedooyaj@proton.me
 
-Depuis une copie clonée du dépôt :
+## Credits and licences
 
-    bash package.sh
-    gnome-extensions install dash-to-panel-de-activator@beedooyaj.github.com.shell-extension.zip
-    gnome-extensions enable dash-to-panel-de-activator@beedooyaj.github.com
-
-**Important :** après installation, si l'extension ne semble pas chargée correctement, fermez votre session GNOME puis ouvrez-la à nouveau DEUX FOIS avant de tester. En cas d'anomalie, notamment si Ubuntu Dock ne se réactive pas correctement quand vous utilisez le bouton de bascule que l'extension vous apporte, allez dans votre gestionnaire d'extensions, activez manuelement Ubuntu Dock, puis que ça semble bien fonctionner ou non, activez Dash To Panel qui désactivera sans faille Ubuntu Dock, suite à quoi vous pourrez constater le bon fonctionnement de vos docks et de la bascule qui vous est proposée ici.
-
-### English
-
-From a cloned copy of the repository:
-
-    bash package.sh
-    gnome-extensions install dash-to-panel-de-activator@beedooyaj.github.com.shell-extension.zip
-    gnome-extensions enable dash-to-panel-de-activator@beedooyaj.github.com
-
-**Important:** After installation, if the extension does not seem to be loading correctly, log out of GNOME and log back in TWO TIMES before testing. you encounter any issues—particularly if Ubuntu Dock does not reactivate properly when you use the toggle button provided by the extension—go to your extension manager, manually enable Ubuntu Dock, and then, regardless of whether it seems to be working properly or not, enable Dash To Panel, which will reliably disable Ubuntu Dock. After that, you’ll be able to verify that your docks and the toggle provided here are working properly.
+- Derived from the excellent [Top Panel Logo](https://github.com/jmpegi/top-panel-logo) by jmpegi, with substantial modifications by beedooyaj.
+- Made to complement the excellent [Dash to Panel](https://github.com/home-sweet-gnome/dash-to-panel) by jderose9 and its contributors. It contains none of its code and is not affiliated with that project.
+- The bundled icon `adwaita-view-app-grid-symbolic.svg` comes from the GNOME Project's Adwaita icon theme (`view-app-grid-symbolic.svg`, revision `2066120e58cf17939ac337dccfc1b67047dd19e3`, <https://www.gnome.org/>), under CC BY-SA 3.0 US.
+- The extension is distributed under the GNU GPL version 3 or later: the full text is in the file `GPL-3.0-or-later` at the root of this repository. The file `CC-BY-SA-3.0-US` is the licence notice that accompanies the Adwaita icon; the full legal text is at <https://creativecommons.org/licenses/by-sa/3.0/>.
