@@ -37,6 +37,12 @@ import { ExtensionState } from
 const DTP_UUID = "dash-to-panel@jderose9.github.com";
 const DOCK_UUID = "ubuntu-dock@ubuntu.com";
 
+// How long a switch interrupted by a reload of this extension may be resumed.
+const SWITCH_RESUME_WINDOW_MS = 20000;
+
+// Longest wait for GNOME Shell to finish recording a disabled extension.
+const SETTLE_TIMEOUT_MS = 2000;
+
 
 function isInactiveState(state) {
   return (
@@ -182,6 +188,11 @@ export default class TopPanelLogoExtension extends Extension {
 
   // Called when extension is enabled by the user
   enable() {
+    // GNOME Shell may disable and then re-enable this extension while it
+    // disables another one (see disable()): resume a switch interrupted so.
+    const suspendedSwitch = this._suspendedDockSwitch ?? null;
+    this._suspendedDockSwitch = null;
+
     this._dockSwitch = null;
     this._extensionStateChangedId = null;
     this._dockSwitchTimeoutId = null;
@@ -284,6 +295,23 @@ export default class TopPanelLogoExtension extends Extension {
         return Clutter.EVENT_PROPAGATE;
       },
     );
+
+    if (
+      suspendedSwitch &&
+      Date.now() - suspendedSwitch.suspendedAt < SWITCH_RESUME_WINDOW_MS
+    ) {
+      console.log(
+        "[Dock Toggle] Resuming the switch interrupted by an extension reload."
+      );
+
+      this._dockSwitch = {
+        fromUuid: suspendedSwitch.fromUuid,
+        toUuid: suspendedSwitch.toUuid,
+        phase: suspendedSwitch.phase,
+      };
+
+      this._startDockSwitchTimeout(this._dockSwitch.phase);
+    }
   }
 
   // Start switching between Dash-to-Panel and Ubuntu Dock
@@ -661,6 +689,14 @@ export default class TopPanelLogoExtension extends Extension {
         return;
       }
 
+      // Let GNOME Shell finish recording the change before asking for
+      // the other dock (see _waitForShellToSettle).
+      if (!pending.settled) {
+        this._waitForShellToSettle();
+
+        return;
+      }
+
       pending.phase = "enabling";
       this._startDockSwitchTimeout("enabling");
 
@@ -719,6 +755,20 @@ export default class TopPanelLogoExtension extends Extension {
 
   // Called when extension is disabled by the user
   disable() {
+    // Stop any wait for GNOME Shell, and remember a pending switch: GNOME Shell
+    // disables then re-enables the extensions loaded after the one it disables
+    // ("rebasing" of the extension order), which would otherwise erase it.
+    this._clearSettling(this._dockSwitch);
+
+    this._suspendedDockSwitch = this._dockSwitch
+      ? {
+          fromUuid: this._dockSwitch.fromUuid,
+          toUuid: this._dockSwitch.toUuid,
+          phase: this._dockSwitch.phase,
+          suspendedAt: Date.now(),
+        }
+      : null;
+
     // Invalidate pending dock switch operations.
     this._dockSwitchGeneration++;
 
@@ -757,5 +807,115 @@ export default class TopPanelLogoExtension extends Extension {
     this._panelButton = null;
 
     this._settings = null;
+  }
+
+  // GNOME Shell records a disabled extension in 'disabled-extensions' after
+  // announcing that it is inactive. A request for the other dock sent before
+  // that record is written can be overwritten by it. Wait until the record is
+  // there, then carry on with the switch.
+  _waitForShellToSettle() {
+    const pending = this._dockSwitch;
+
+    if (!pending || pending.waiting)
+      return;
+
+    pending.waiting = true;
+
+    const settle = { signalId: 0, idleId: 0, timeoutId: 0 };
+    pending.settle = settle;
+
+    console.log(
+      "[Dock Toggle] Waiting for GNOME Shell to record the change."
+    );
+
+    const check = () => {
+      if (this._dockSwitch !== pending || pending.settled) {
+        this._clearSettling(pending);
+
+        return;
+      }
+
+      const disabled = global.settings.get_strv("disabled-extensions");
+
+      if (!disabled.includes(pending.fromUuid))
+        return;
+
+      if (settle.signalId) {
+        global.settings.disconnect(settle.signalId);
+        settle.signalId = 0;
+      }
+
+      if (settle.idleId)
+        return;
+
+      // Let GNOME Shell finish handling this change first.
+      settle.idleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+        settle.idleId = 0;
+        this._requestTargetEnable(pending);
+
+        return GLib.SOURCE_REMOVE;
+      });
+    };
+
+    settle.signalId = global.settings.connect(
+      "changed::disabled-extensions",
+      check
+    );
+
+    // Upper limit, in case GNOME Shell never records the change.
+    settle.timeoutId = GLib.timeout_add(
+      GLib.PRIORITY_DEFAULT,
+      SETTLE_TIMEOUT_MS,
+      () => {
+        settle.timeoutId = 0;
+
+        if (this._dockSwitch === pending && !pending.settled) {
+          console.log(
+            "[Dock Toggle] Waiting for GNOME Shell timed out; continuing."
+          );
+          this._requestTargetEnable(pending);
+        } else {
+          this._clearSettling(pending);
+        }
+
+        return GLib.SOURCE_REMOVE;
+      }
+    );
+
+    check();
+  }
+
+  // Continue the switch once GNOME Shell has settled.
+  _requestTargetEnable(pending) {
+    this._clearSettling(pending);
+
+    if (this._dockSwitch !== pending || pending.settled)
+      return;
+
+    pending.settled = true;
+    this._advanceDockSwitch();
+  }
+
+  // Release the signal and sources used while waiting for GNOME Shell.
+  _clearSettling(pending) {
+    const settle = pending?.settle;
+
+    if (!settle)
+      return;
+
+    if (settle.signalId) {
+      global.settings.disconnect(settle.signalId);
+      settle.signalId = 0;
+    }
+
+    if (settle.idleId) {
+      GLib.source_remove(settle.idleId);
+      settle.idleId = 0;
+    }
+
+    if (settle.timeoutId) {
+      GLib.source_remove(settle.timeoutId);
+      settle.timeoutId = 0;
+    }
   }
 }
