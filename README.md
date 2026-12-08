@@ -22,7 +22,7 @@ bash package.sh
 gnome-extensions install --force dash-to-panel-de-activator@beedooyaj.github.com.shell-extension.zip
 ```
 
-Then **log out and log back in**: under Wayland, GNOME Shell typically only loads newly installed extensions at login. After that, enable Dash To Panel (de)Activator manually in your Extensions manager, or with this command:
+Then **log out and log back in**: under Ubuntu, GNOME typically only loads newly installed extensions after logging out and back in (or restarting). After that, enable Dash To Panel (de)Activator manually in your Extensions manager, or with this command:
 
 ```
 gnome-extensions enable dash-to-panel-de-activator@beedooyaj.github.com

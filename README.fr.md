@@ -22,7 +22,7 @@ bash package.sh
 gnome-extensions install --force dash-to-panel-de-activator@beedooyaj.github.com.shell-extension.zip
 ```
 
-Puis **fermez et rouvrez votre session** : sous Wayland, GNOME Shell ne charge typiquement les extensions nouvellement installées qu'à l'ouverture de session. Ensuite, activez manuellement Dash To Panel (de)Activator dans votre gestionnaire d'extensions, ou par la commande :
+Puis **fermez et rouvrez votre session** : sous Ubuntu, GNOME ne charge typiquement les extensions nouvellement installées qu'après une déconnexion et reconnexion de session (ou redémarrage). Ensuite, activez manuellement Dash To Panel (de)Activator dans votre gestionnaire d'extensions, ou par la commande :
 
 ```
 gnome-extensions enable dash-to-panel-de-activator@beedooyaj.github.com
