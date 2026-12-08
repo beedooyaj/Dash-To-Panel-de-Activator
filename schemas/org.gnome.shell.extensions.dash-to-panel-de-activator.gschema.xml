@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist gettext-domain="gnome-shell-extensions">
-  <schema id="org.gnome.shell.extensions.dash-to-panel-de-activator" path="/org.gnome.shell.extensions.dash-to-panel-de-activator/">
+  <schema id="org.gnome.shell.extensions.dash-to-panel-de-activator" path="/org/gnome/shell/extensions/dash-to-panel-de-activator/">
   
     <key type="s" name="icon-path">
       <default>''</default>
