@@ -30,13 +30,14 @@ gnome-extensions enable dash-to-panel-de-activator@beedooyaj.github.com
 
 ## Utilisation
 
-- Dash To Panel (de)Activator place par défaut, vers la droite de votre panneau, une icône personnalisable 𓃑 qui apporte deux fonctions :
-  - un clic gauche, utile au quotidien, affiche la grille des applications (« Apps Grid ») ;
+- Dash To Panel (de)Activator place par défaut, vers la droite de votre panneau, une icône facultative personnalisable 𓃑 qui apporte deux fonctions :
+  - un clic gauche, utile au quotidien, affiche par défaut la grille des applications (« Apps Grid »).
   - le menu contextuel du clic droit permet de passer sans incident de Dash to Panel à Ubuntu Dock, et inversement. Cette bascule prend une à deux secondes.
-- Le bouton « Switch » du menu des préférences de l'extension propose lui aussi cette bascule.
+- Le menu « Hide icon or chosen action » des préférences permet de choisir une autre action pour son clic gauche : afficher la vue d'ensemble, masquer les fenêtres visibles, ouvrir le moniteur système, lancer une application, exécuter une commande personnalisée, ouvrir un site web ou un dossier, ou même ne rien faire, mais aussi de ne pas garder l'icône dans votre panneau ;
+- Le bouton « Switch » du menu des préférences de l'extension propose lui aussi cette bascule. Si vous choisissez « No icon » dans le menu « Hide icon or chosen action », ce bouton Switch deviendra votre moyen unique de basculer en évitant les déficiences d'Ubuntu Dock que l'extension compense.
 - Autres options des préférences : icône, taille, position (gauche, centre, droite) et ajustements de l'ordre dans le panneau, arrière-plan.
 
-Prochainement, de nouvelles options encore en chantier permettront d'inverser les actions du clic gauche et du clic droit, et de remplacer la fonction « Apps Grid » par d'autres, au moins comme l'extension Top Panel Logo dont est tiré ce fork. L'icône dans le panneau deviendra facultative.
+Prochainement, de nouvelles options encore en chantier permettront d'inverser les actions du clic gauche et du clic droit, et deux nouvelles entrées dans le menu contextuel : l'une pour accéder directement aux préférences de l'extension, l'autre pour accéder au gestionnaire des extensions.
 
 ## Dépannage
 

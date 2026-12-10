@@ -50,6 +50,20 @@ const toAbsolutePath = (displayPath) => {
   return displayPath;
 };
 
+// Application ID of a "flatpak run ..." command line
+const extractFlatpakId = (execLine, fallbackId) => {
+  const parts = execLine.replace(/%[a-zA-Z%]/g, "").trim().split(/\s+/);
+  const runIndex = parts.findIndex(
+    (part, i) => i > 0 && part === "run" && parts[i - 1].endsWith("flatpak"),
+  );
+  if (runIndex !== -1) {
+    for (let i = runIndex + 1; i < parts.length; i++) {
+      if (!parts[i].startsWith("-")) return parts[i];
+    }
+  }
+  return fallbackId.replace(/\.desktop$/, "");
+};
+
 // === MAIN CLASS ===
 export default class TopPanelLogoPreferences extends ExtensionPreferences {
   fillPreferencesWindow(window) {
@@ -86,6 +100,9 @@ export default class TopPanelLogoPreferences extends ExtensionPreferences {
     const cooldownDelay =
       settings.get_int("click-cooldown");
 
+    const leftClickAction =
+      settings.get_int("left-click-action");
+
     // Create preferences page and main group container
     const page = new Adw.PreferencesPage();
     window.add(page);
@@ -103,9 +120,226 @@ export default class TopPanelLogoPreferences extends ExtensionPreferences {
     });
     mainGroup.add(prefsBox);
 
-    // === ICON SETTINGS GROUP ===
+    // === NO ICON OR LEFT CLICK ACTION (list order = 'left-click-action' values) ===
+    const OPTION_NO_ICON = 0;
+    const actions = [
+      "No icon",
+      "Do Nothing",
+      "Show Overview",
+      "Show Apps Grid",
+      "Hide Visible Windows",
+      "Open System Monitor",
+      "Launch App",
+      "Custom Command",
+      "Open Website",
+      "Open Folder",
+    ];
+
     const iconGroup = new Adw.PreferencesGroup({ title: "Icon Settings" });
     prefsBox.append(iconGroup);
+
+    // App Chooser dialog with Flatpak handling
+    const makeAppChooserHandler = (entry, key) => () => {
+      const appChooser = new Gtk.AppChooserDialog({
+        transient_for: window,
+        modal: true,
+      });
+      const widget = appChooser.get_widget();
+      widget.set({
+        show_all: true,
+        show_other: true,
+      });
+      appChooser.set_resizable(true);
+      appChooser.set_default_size(600, 400);
+      appChooser.connect("response", (dlg, resp) => {
+        if (resp === Gtk.ResponseType.OK) {
+          const appInfo = widget.get_app_info();
+          if (appInfo) {
+            let cmd = appInfo.get_executable();
+            try {
+              const deskInfo = Gio.DesktopAppInfo.new(appInfo.get_id());
+              if (deskInfo) {
+                const execLine = deskInfo.get_commandline();
+                if (execLine && execLine.includes("flatpak run")) {
+                  const appId = extractFlatpakId(execLine, appInfo.get_id());
+                  cmd = `flatpak run ${appId}`;
+                }
+              }
+            } catch (e) {
+              console.log(
+                "Could not get app id from Gio.DesktopAppInfo, using executable: ",
+                e,
+              );
+            }
+            settings.set_string(key, cmd);
+            entry.set_text(toDisplayPath(cmd));
+          }
+        }
+        dlg.destroy();
+      });
+      appChooser.show();
+    };
+
+    // Folder Chooser dialog
+    const makeFolderChooserHandler = (entry, key) => () => {
+      const chooser = new Gtk.FileChooserDialog({
+        title: "Select Folder",
+        transient_for: window,
+        modal: true,
+      });
+      chooser.set_action(Gtk.FileChooserAction.SELECT_FOLDER);
+      chooser.add_button("_Cancel", Gtk.ResponseType.CANCEL);
+      chooser.add_button("_Select", Gtk.ResponseType.OK);
+      const current = settings.get_string(key) || GLib.get_home_dir();
+      try {
+        const file = Gio.File.new_for_path(current);
+        chooser.set_current_folder(file);
+      } catch (e) {
+        console.log("Could not set initial folder:", e);
+      }
+      chooser.connect("response", (dlg, resp) => {
+        if (resp === Gtk.ResponseType.OK) {
+          const folder = chooser.get_file();
+          if (folder) {
+            const path = folder.get_path();
+            if (path) {
+              settings.set_string(key, path);
+              entry.set_text(toDisplayPath(path));
+            }
+          }
+        }
+        dlg.destroy();
+      });
+      chooser.present();
+    };
+
+    const actionCombo = new Adw.ComboRow({
+      title: "Hide icon or chosen action",
+      subtitle: "Hide the icon or redefine the left-click action.",
+    });
+    const actionModel = new Gtk.StringList();
+    actions.forEach((a) => actionModel.append(a));
+    actionCombo.model = actionModel;
+    actionCombo.selected = leftClickAction;
+    iconGroup.add(actionCombo);
+
+    // App to launch
+    const appRow = new Adw.ActionRow({ title: "App to Launch" });
+    const appInfoButton = new Gtk.Button({
+      icon_name: "help-about-symbolic",
+      tooltip_text:
+        "Supports regular apps, Flatpaks, AppImages and .desktop files",
+      has_tooltip: true,
+      css_classes: ["flat"],
+      valign: Gtk.Align.CENTER,
+    });
+    // Keep tooltip visible when button is clicked
+    appInfoButton.connect("clicked", (button) => {
+      button.set_tooltip_text(button.get_tooltip_text());
+      return true; // Stop event propagation
+    });
+    const appEntry = new Gtk.Entry({
+      text: toDisplayPath(settings.get_string("left-click-app")),
+      hexpand: true,
+      placeholder_text: "App or executable",
+      valign: Gtk.Align.CENTER,
+    });
+    const saveAppEntry = () => {
+      const absolute = toAbsolutePath(appEntry.get_text());
+      settings.set_string("left-click-app", absolute);
+      appEntry.set_text(toDisplayPath(absolute));
+    };
+    appEntry.connect("activate", saveAppEntry);
+    appEntry.connect("notify::has-focus", (entry) => {
+      if (!entry.has_focus) saveAppEntry();
+    });
+    const appChooserButton = new Gtk.Button({
+      label: "Choose",
+      valign: Gtk.Align.CENTER,
+    });
+    appChooserButton.connect(
+      "clicked",
+      makeAppChooserHandler(appEntry, "left-click-app"),
+    );
+    appRow.add_suffix(appInfoButton);
+    appRow.add_suffix(appEntry);
+    appRow.add_suffix(appChooserButton);
+    iconGroup.add(appRow);
+
+    // Custom command
+    const commandRow = new Adw.ActionRow({ title: "Custom Command" });
+    const commandInfoButton = new Gtk.Button({
+      icon_name: "help-about-symbolic",
+      tooltip_text: "Only use this if you know what you are doing!",
+      has_tooltip: true,
+      css_classes: ["flat"],
+      valign: Gtk.Align.CENTER,
+    });
+    // Keep tooltip visible when button is clicked
+    commandInfoButton.connect("clicked", (button) => {
+      button.set_tooltip_text(button.get_tooltip_text());
+      return true; // Stop event propagation
+    });
+    const commandEntry = new Gtk.Entry({
+      text: settings.get_string("left-custom-command"),
+      hexpand: true,
+      placeholder_text: "Command or script",
+      valign: Gtk.Align.CENTER,
+    });
+    commandEntry.connect("changed", () =>
+      settings.set_string("left-custom-command", commandEntry.get_text()),
+    );
+    commandRow.add_suffix(commandInfoButton);
+    commandRow.add_suffix(commandEntry);
+    iconGroup.add(commandRow);
+
+    // Website
+    const websiteRow = new Adw.ActionRow({ title: "Website URL" });
+    const websiteEntry = new Gtk.Entry({
+      text: settings.get_string("left-custom-website"),
+      hexpand: true,
+      placeholder_text: "www.example.com",
+      valign: Gtk.Align.CENTER,
+    });
+    websiteEntry.connect("changed", () =>
+      settings.set_string("left-custom-website", websiteEntry.get_text()),
+    );
+    websiteRow.add_suffix(websiteEntry);
+    iconGroup.add(websiteRow);
+
+    // Folder
+    const folderRow = new Adw.ActionRow({ title: "Folder Path" });
+    const folderEntry = new Gtk.Entry({
+      text: toDisplayPath(settings.get_string("left-custom-folder")),
+      hexpand: true,
+      placeholder_text: "~/",
+      valign: Gtk.Align.CENTER,
+    });
+    const saveFolderEntry = () => {
+      const absolute = toAbsolutePath(folderEntry.get_text());
+      settings.set_string("left-custom-folder", absolute);
+      folderEntry.set_text(toDisplayPath(absolute));
+    };
+    folderEntry.connect("activate", saveFolderEntry);
+    folderEntry.connect("notify::has-focus", (entry) => {
+      if (!entry.has_focus) saveFolderEntry();
+    });
+    const folderButton = new Gtk.Button({
+      icon_name: "folder-open-symbolic",
+      has_tooltip: true,
+      tooltip_text: "Browse for folder",
+      css_classes: ["raised"],
+      valign: Gtk.Align.CENTER,
+    });
+    folderButton.connect(
+      "clicked",
+      makeFolderChooserHandler(folderEntry, "left-custom-folder"),
+    );
+    folderRow.add_suffix(folderEntry);
+    folderRow.add_suffix(folderButton);
+    iconGroup.add(folderRow);
+
+    // === ICON SETTINGS (CONTINUED) ===
 
     // Icon Path
     const iconPathRow = new Adw.ActionRow({
@@ -568,6 +802,27 @@ export default class TopPanelLogoPreferences extends ExtensionPreferences {
     cooldownRow.add_suffix(cooldownSpin);
     clickCooldownGroup.add(cooldownRow);
 
+    // Show the chosen action's field, and grey out icon settings when hidden
+    const updateActionUi = () => {
+      const sel = actionCombo.get_selected();
+      appRow.set_visible(sel === 6);
+      commandRow.set_visible(sel === 7);
+      websiteRow.set_visible(sel === 8);
+      folderRow.set_visible(sel === 9);
+
+      const iconShown = sel !== OPTION_NO_ICON;
+      iconPathRow.set_sensitive(iconShown);
+      positionRow.set_sensitive(iconShown);
+      iconOrderRow.set_sensitive(iconShown);
+      sizePaddingBgGroup.set_sensitive(iconShown);
+      clickCooldownGroup.set_sensitive(iconShown);
+    };
+    actionCombo.connect("notify::selected", () => {
+      settings.set_int("left-click-action", actionCombo.get_selected());
+      updateActionUi();
+    });
+    updateActionUi();
+
     // === DOCK SWITCHING ===
     const dockSwitchGroup = new Adw.PreferencesGroup({
       title: "Dock Switching",
@@ -674,6 +929,29 @@ export default class TopPanelLogoPreferences extends ExtensionPreferences {
       settings.set_value("click-cooldown", defCooldown);
       cooldownSpin.set_value(defCooldown.unpack());
       cooldownSpin.emit("value-changed");
+
+      const resetKey = (key) =>
+        settings.settings_schema.get_key(key).get_default_value();
+
+      const defAction = resetKey("left-click-action");
+      settings.set_value("left-click-action", defAction);
+      actionCombo.set_selected(defAction.unpack());
+
+      const defApp = resetKey("left-click-app");
+      settings.set_value("left-click-app", defApp);
+      appEntry.set_text(toDisplayPath(defApp.unpack()));
+
+      const defCommand = resetKey("left-custom-command");
+      settings.set_value("left-custom-command", defCommand);
+      commandEntry.set_text(defCommand.unpack());
+
+      const defWebsite = resetKey("left-custom-website");
+      settings.set_value("left-custom-website", defWebsite);
+      websiteEntry.set_text(defWebsite.unpack());
+
+      const defFolder = resetKey("left-custom-folder");
+      settings.set_value("left-custom-folder", defFolder);
+      folderEntry.set_text(toDisplayPath(defFolder.unpack()));
 
       let defBgMode = settings.settings_schema
         .get_key("background-mode")

@@ -29,6 +29,7 @@ import * as Main from "resource:///org/gnome/shell/ui/main.js";
 import * as PanelMenu from "resource:///org/gnome/shell/ui/panelMenu.js";
 import Gio from "gi://Gio";
 import GLib from "gi://GLib";
+import Meta from "gi://Meta";
 import Clutter from "gi://Clutter";
 import * as PopupMenu from "resource:///org/gnome/shell/ui/popupMenu.js";
 import { ExtensionState } from
@@ -45,6 +46,18 @@ const SETTLE_TIMEOUT_MS = 2000;
 
 // Delay before the context menu closes by itself when it is not hovered.
 const MENU_AUTO_CLOSE_MS = 5000;
+
+// Values of the 'left-click-action' setting, in the order of prefs.js and the schema
+const ACTION_NO_ICON = 0;
+const ACTION_DO_NOTHING = 1;
+const ACTION_SHOW_OVERVIEW = 2;
+const ACTION_SHOW_APPS_GRID = 3;
+const ACTION_HIDE_WINDOWS = 4;
+const ACTION_SYSTEM_MONITOR = 5;
+const ACTION_LAUNCH_APP = 6;
+const ACTION_CUSTOM_COMMAND = 7;
+const ACTION_OPEN_WEBSITE = 8;
+const ACTION_OPEN_FOLDER = 9;
 
 function isInactiveState(state) {
   return (
@@ -220,6 +233,9 @@ export default class TopPanelLogoExtension extends Extension {
     this._lastClickTimestamp = 0;
     this._menuAutoCloseId = null;
 
+    // Windows minimized by the "Hide Visible Windows" action, per workspace
+    this._desktopHiddenWindows = {};
+
     // Create button
     this._panelButton = new PanelMenu.Button(0.0, this.metadata.name);
 
@@ -265,6 +281,9 @@ export default class TopPanelLogoExtension extends Extension {
     // Apply background color / transparency
     this._updateBackground();
 
+    // Hide the icon when the "No icon" option is chosen
+    this._updateVisibility();
+
     // Watch for relevant settings changes and update icon when needed
     this._settingsChangedHandlers = [
       this._settings.connect("changed::toggle-request", () => this._toggleDock()),
@@ -288,6 +307,9 @@ export default class TopPanelLogoExtension extends Extension {
       this._settings.connect("changed::background-opacity", () =>
         this._updateBackground(),
       ),
+      this._settings.connect("changed::left-click-action", () =>
+        this._updateVisibility(),
+      ),
     ];
 
     // Handle mouse click events (left/right click)
@@ -298,7 +320,7 @@ export default class TopPanelLogoExtension extends Extension {
 
         if (button === Clutter.BUTTON_PRIMARY) {
           this._panelButton.menu.close();
-          this._handleClickAction(1);
+          this._handleClickAction();
         }
 
         // PanelMenu.Button handles menu toggling in its vfunc_event().
@@ -312,7 +334,7 @@ export default class TopPanelLogoExtension extends Extension {
       "touch-event",
       (_actor, event) => {
         if (event.type() === Clutter.EventType.TOUCH_END) {
-          this._handleClickAction(1);
+          this._handleClickAction();
 
           return Clutter.EVENT_STOP;
         }
@@ -769,9 +791,34 @@ export default class TopPanelLogoExtension extends Extension {
     }
   }
 
-  // Handle clicks to show the applications grid
-  _handleClickAction(action) {
-    if (action !== 1)
+  // Show the icon unless the "No icon" option is chosen
+  _updateVisibility() {
+    if (!this._panelButton) return;
+
+    const action = this._settings.get_int("left-click-action");
+    const visible = action !== ACTION_NO_ICON;
+
+    if (!visible) this._panelButton.menu.close();
+
+    this._panelButton.container.visible = visible;
+  }
+
+  // Run a notification about a failed action
+  _notifyActionError(message, error) {
+    console.error(`${message}:`, error);
+    Main.notifyError(this.metadata.name, `${message}: ${error.message}`);
+  }
+
+  // Ask for a setting to be filled in before the action can run
+  _notifyMissingSetting(message) {
+    Main.notify(this.metadata.name, message);
+  }
+
+  // Do what the "left-click-action" setting says
+  _handleClickAction() {
+    const action = this._settings.get_int("left-click-action");
+
+    if (action === ACTION_NO_ICON || action === ACTION_DO_NOTHING)
       return;
 
     // Prevent rapid successive clicks
@@ -783,10 +830,161 @@ export default class TopPanelLogoExtension extends Extension {
 
     this._lastClickTimestamp = currentTimestamp;
 
-    if (Main.overview.visible) {
-      Main.overview.hide();
-    } else {
-      Main.overview.showApps();
+    switch (action) {
+      case ACTION_SHOW_OVERVIEW:
+        Main.overview.toggle();
+        break;
+
+      case ACTION_SHOW_APPS_GRID:
+        if (Main.overview.visible) {
+          Main.overview.hide();
+        } else {
+          Main.overview.showApps();
+        }
+        break;
+
+      case ACTION_HIDE_WINDOWS:
+        this._toggleVisibleWindows();
+        break;
+
+      case ACTION_SYSTEM_MONITOR:
+        try {
+          GLib.spawn_command_line_async("gnome-system-monitor");
+        } catch (e) {
+          this._notifyActionError("Failed to launch the system monitor", e);
+        }
+        break;
+
+      case ACTION_LAUNCH_APP:
+        try {
+          const appCommand = this._settings.get_string("left-click-app");
+          if (!appCommand) {
+            this._notifyMissingSetting(
+              "Please set an app to launch in the extension preferences",
+            );
+            break;
+          }
+          GLib.spawn_command_line_async(appCommand);
+        } catch (e) {
+          this._notifyActionError("Failed to launch the app", e);
+        }
+        break;
+
+      case ACTION_CUSTOM_COMMAND:
+        try {
+          const customCommand = this._settings.get_string(
+            "left-custom-command",
+          );
+          if (!customCommand) {
+            this._notifyMissingSetting(
+              "Please set a custom command in the extension preferences",
+            );
+            break;
+          }
+          GLib.spawn_command_line_async(customCommand);
+        } catch (e) {
+          this._notifyActionError("Failed to run the custom command", e);
+        }
+        break;
+
+      case ACTION_OPEN_WEBSITE:
+        try {
+          const url = this._settings.get_string("left-custom-website").trim();
+          if (!url) {
+            this._notifyMissingSetting(
+              "Please set a website URL in the extension preferences",
+            );
+            break;
+          }
+          const appInfo = Gio.AppInfo.get_default_for_type("text/html", false);
+          if (!appInfo) {
+            this._notifyMissingSetting("No default web browser found");
+            break;
+          }
+          // An address typed without a scheme (www.example.com) means https
+          const target = /^[a-z][a-z0-9+.-]*:/i.test(url)
+            ? url
+            : `https://${url}`;
+          appInfo.launch_uris([target], null);
+        } catch (e) {
+          this._notifyActionError("Failed to open the website", e);
+        }
+        break;
+
+      case ACTION_OPEN_FOLDER:
+        try {
+          const homeDir = GLib.get_home_dir();
+          let pathStr = this._settings.get_string("left-custom-folder").trim();
+          if (!pathStr) pathStr = homeDir;
+
+          const absolutePath =
+            pathStr === "~" || pathStr.startsWith("~/")
+              ? homeDir + pathStr.substring(1)
+              : pathStr;
+
+          let file = Gio.File.new_for_path(absolutePath);
+          if (!file.query_exists(null)) {
+            this._notifyMissingSetting(
+              "Folder does not exist, opening the home directory instead",
+            );
+            file = Gio.File.new_for_path(homeDir);
+          }
+
+          const appInfo = Gio.AppInfo.get_default_for_type(
+            "inode/directory",
+            false,
+          );
+          if (!appInfo) {
+            this._notifyMissingSetting("No default file manager found");
+            break;
+          }
+          appInfo.launch([file], null);
+        } catch (e) {
+          this._notifyActionError("Failed to open the folder", e);
+        }
+        break;
+    }
+  }
+
+  // Minimize the visible windows, or restore those this action minimized
+  _toggleVisibleWindows() {
+    try {
+      const activeWs = global.workspace_manager.get_active_workspace();
+      const wsIndex = activeWs.index();
+
+      const windows = global
+        .get_window_actors()
+        .map((actor) => actor.meta_window)
+        .filter((mw) => {
+          if (!mw || !mw.can_minimize()) return false;
+
+          const onActiveWorkspace =
+            mw.get_workspace() === activeWs || mw.is_on_all_workspaces();
+          if (!onActiveWorkspace) return false;
+
+          const type = mw.get_window_type();
+          return (
+            type === Meta.WindowType.NORMAL ||
+            type === Meta.WindowType.DIALOG ||
+            type === Meta.WindowType.MODAL_DIALOG ||
+            type === Meta.WindowType.UTILITY
+          );
+        });
+
+      if (windows.length === 0) return;
+
+      if (windows.some((mw) => !mw.minimized)) {
+        const windowsToHide = windows.filter((mw) => !mw.minimized);
+        windowsToHide.forEach((mw) => mw.minimize());
+        this._desktopHiddenWindows[wsIndex] = windowsToHide;
+      } else {
+        (this._desktopHiddenWindows[wsIndex] || []).forEach((mw) => {
+          if (mw?.minimized) mw.unminimize();
+        });
+        this._desktopHiddenWindows[wsIndex] = [];
+      }
+    } catch (e) {
+      this._notifyActionError("Failed to hide or show the visible windows", e);
     }
   }
 
@@ -845,6 +1043,7 @@ export default class TopPanelLogoExtension extends Extension {
     this._panelButton?.destroy();
     this._panelButton = null;
 
+    this._desktopHiddenWindows = null;
     this._settings = null;
   }
 

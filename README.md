@@ -30,13 +30,14 @@ gnome-extensions enable dash-to-panel-de-activator@beedooyaj.github.com
 
 ## Usage
 
-- By default, Dash To Panel (de)Activator places a customizable icon 𓃑 towards the right of your panel. It brings two functions:
-  - a left click, handy every day, shows the Apps Grid;
+- By default, Dash To Panel (de)Activator places an optional, customizable icon 𓃑 towards the right of your panel. It brings two functions:
+  - a left click, handy every day, shows the Apps Grid by default.
   - the right-click context menu lets you switch from Dash to Panel to Ubuntu Dock, and back, without incident. The switch takes a second or two.
-- The "Switch" button in the extension's preferences offers the same switch.
+- In the extension's preferences, the "Hide icon or chosen action" menu lets you choose another action for its left click: show the Overview, hide the visible windows, open the system monitor, launch an app, run a custom command, open a website or a folder, or even do nothing. It also lets you remove the icon from your panel.
+- The "Switch" button in the extension's preferences offers the same switch. If you choose "No icon" in the "Hide icon or chosen action" menu, this Switch button becomes your only way to switch, still avoiding the Ubuntu Dock shortcomings that the extension makes up for.
 - Other preferences: icon, size, position (left, centre, right) and order adjustments within the panel, background.
 
-Coming soon: new options, still under construction, will let you swap the actions of the left and right clicks, and replace the Apps Grid function with others, at least as many as in Top Panel Logo, the extension this fork is derived from. The icon in the panel will become optional.
+Coming soon: new options, still under construction, will let you swap the actions of the left and right clicks, and add two entries to the context menu: one to open the extension's preferences directly, the other to open the Extensions manager.
 
 ## Troubleshooting
 
