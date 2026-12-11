@@ -44,6 +44,9 @@ const SWITCH_RESUME_WINDOW_MS = 20000;
 // Longest wait for GNOME Shell to finish recording a disabled extension.
 const SETTLE_TIMEOUT_MS = 2000;
 
+// Protect the time Ubuntu Dock needs to run before it may be stopped again (1.5 s): note when it starts, then defer a switch asked during this period and ignore further ones
+const DOCK_MIN_UPTIME_MS = 1500;
+
 // Shown when the dock being replaced fails to stop and stays in error until the next login
 const SOURCE_IN_ERROR_MESSAGE =
   "The dock being replaced could not be stopped and is in an error state, so the other dock was not started. Log out and back in to get a working dock, then try again.";
@@ -220,6 +223,8 @@ export default class TopPanelLogoExtension extends Extension {
     this._extensionStateChangedId = null;
     this._dockSwitchTimeoutId = null;
     this._dockSwitchGeneration = 0;
+    this._dockActiveSince = null;
+    this._deferredToggleId = null;
     this._settings = this.getSettings();
     this._extensionStateChangedId =
       Main.extensionManager.connect(
@@ -228,6 +233,11 @@ export default class TopPanelLogoExtension extends Extension {
           if (extension.uuid !== DTP_UUID &&
               extension.uuid !== DOCK_UUID)
             return;
+
+          if (extension.uuid === DOCK_UUID) {
+            this._dockActiveSince =
+              extension.state === ExtensionState.ACTIVE ? Date.now() : null;
+          }
 
           this._advanceDockSwitch();
         }
@@ -434,6 +444,35 @@ export default class TopPanelLogoExtension extends Extension {
           : details
       );
       return;
+    }
+
+    if (fromUuid === DOCK_UUID && this._dockActiveSince !== null) {
+      const remaining =
+        DOCK_MIN_UPTIME_MS - (Date.now() - this._dockActiveSince);
+
+      if (remaining > 0) {
+        if (this._deferredToggleId) {
+          console.log(
+            "[Dock Toggle] A deferred toggle is already waiting."
+          );
+          return;
+        }
+
+        console.log(
+          `[Dock Toggle] Ubuntu Dock started ${DOCK_MIN_UPTIME_MS - remaining} ms ago: toggle deferred by ${remaining} ms.`
+        );
+
+        this._deferredToggleId = GLib.timeout_add(
+          GLib.PRIORITY_DEFAULT,
+          remaining,
+          () => {
+            this._deferredToggleId = null;
+            this._toggleDock();
+            return GLib.SOURCE_REMOVE;
+          }
+        );
+        return;
+      }
     }
 
     this._dockSwitch = {
@@ -1026,6 +1065,12 @@ export default class TopPanelLogoExtension extends Extension {
 
     // Invalidate pending dock switch operations.
     this._dockSwitchGeneration++;
+
+    if (this._deferredToggleId) {
+      GLib.source_remove(this._deferredToggleId);
+      this._deferredToggleId = null;
+    }
+    this._dockActiveSince = null;
 
     // Remove any pending timeout.
     this._clearDockSwitchTimeout();
