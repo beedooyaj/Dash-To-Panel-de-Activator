@@ -44,6 +44,10 @@ const SWITCH_RESUME_WINDOW_MS = 20000;
 // Longest wait for GNOME Shell to finish recording a disabled extension.
 const SETTLE_TIMEOUT_MS = 2000;
 
+// Shown when the dock being replaced fails to stop and stays in error until the next login
+const SOURCE_IN_ERROR_MESSAGE =
+  "The dock being replaced could not be stopped and is in an error state, so the other dock was not started. Log out and back in to get a working dock, then try again.";
+
 // Delay before the context menu closes by itself when it is not hovered.
 const MENU_AUTO_CLOSE_MS = 5000;
 
@@ -576,6 +580,11 @@ export default class TopPanelLogoExtension extends Extension {
       return;
     }
 
+    // Log both dock states before any recovery
+    console.error(
+      `[Dock Toggle] States when aborting: ${pending.fromUuid}=${source.state}, ${pending.toUuid}=${target.state}.`
+    );
+
     // Never restore the original dock while the target may be active.
     if (target.state === ExtensionState.ACTIVE) {
       try {
@@ -619,6 +628,12 @@ export default class TopPanelLogoExtension extends Extension {
         this._finishDockSwitch(
           "Switch failed. The original dock is still active."
         );
+        return;
+      }
+
+      // GNOME Shell never starts an extension in the ERROR state again until the next login
+      if (source.state === ExtensionState.ERROR) {
+        this._finishDockSwitch(SOURCE_IN_ERROR_MESSAGE);
         return;
       }
 
@@ -683,6 +698,11 @@ export default class TopPanelLogoExtension extends Extension {
           this._finishDockSwitch(
             "Switch failed. The original dock has been restored."
           );
+          return;
+        }
+
+        if (source.state === ExtensionState.ERROR) {
+          this._finishDockSwitch(SOURCE_IN_ERROR_MESSAGE);
           return;
         }
 
