@@ -56,6 +56,7 @@ const MENU_AUTO_CLOSE_MS = 5000;
 
 // Fixed image shown in place of the icon during a dock switch: the nine dots of the default icon
 const SWITCH_IMAGE_HOLD_MS = 600; // Kept after the switch, counting only the time the Shell runs
+const SWITCH_IMAGE_EXTRA_TO_DTP_MS = 200; // Added when switching to Dash to Panel, whose panel shows up later
 const SWITCH_IMAGE_TICK_MS = 50;
 const SWITCH_IMAGE_DOT_RADIUS = 1.3; // On the 16 x 16 grid of the default icon
 const SWITCH_IMAGE_DOT_X = [3.99, 7.99, 11.99];
@@ -608,12 +609,16 @@ export default class TopPanelLogoExtension extends Extension {
       message
     );
 
+    const toDtp = this._dockSwitch.toUuid === DTP_UUID;
+
     this._clearSettling(this._dockSwitch);
     this._dockSwitch = null;
     this._dockSwitchGeneration++;
 
     if (success)
-      this._endSwitchImage();
+      this._endSwitchImage(
+        SWITCH_IMAGE_HOLD_MS + (toDtp ? SWITCH_IMAGE_EXTRA_TO_DTP_MS : 0)
+      );
     else
       this._clearSwitchImage();
   }
@@ -959,7 +964,7 @@ export default class TopPanelLogoExtension extends Extension {
   }
 
   // Keep the image a little after a completed switch, then bring the icon back
-  _endSwitchImage() {
+  _endSwitchImage(holdMs) {
     if (!this._switchImage || this._switchImageTimerId)
       return;
 
@@ -974,7 +979,7 @@ export default class TopPanelLogoExtension extends Extension {
         held += Math.min(now - last, 2 * SWITCH_IMAGE_TICK_MS);
         last = now;
 
-        if (held < SWITCH_IMAGE_HOLD_MS)
+        if (held < holdMs)
           return GLib.SOURCE_CONTINUE;
 
         this._switchImageTimerId = null;
