@@ -54,6 +54,18 @@ const SOURCE_IN_ERROR_MESSAGE =
 // Delay before the context menu closes by itself when it is not hovered.
 const MENU_AUTO_CLOSE_MS = 5000;
 
+// Fixed image shown in place of the icon during a dock switch: the nine dots of the default icon
+const SWITCH_IMAGE_HOLD_MS = 600; // Kept after the switch, counting only the time the Shell runs
+const SWITCH_IMAGE_TICK_MS = 50;
+const SWITCH_IMAGE_DOT_RADIUS = 1.3; // On the 16 x 16 grid of the default icon
+const SWITCH_IMAGE_DOT_X = [3.99, 7.99, 11.99];
+const SWITCH_IMAGE_DOT_Y = [4, 8, 12];
+// Hues 0, 0, 14, 36, 50, 56, 60, 70, 120 at 85 % saturation and 48 % lightness
+const SWITCH_IMAGE_COLORS = [
+  "#e21212", "#e21212", "#e24312", "#e28f12", "#e2c012",
+  "#e2d512", "#e2e212", "#c0e212", "#12e212",
+];
+
 // Values of the 'left-click-action' setting, in the order of prefs.js and the schema
 const ACTION_NO_ICON = 0;
 const ACTION_DO_NOTHING = 1;
@@ -225,6 +237,8 @@ export default class TopPanelLogoExtension extends Extension {
     this._dockSwitchGeneration = 0;
     this._dockActiveSince = null;
     this._deferredToggleId = null;
+    this._switchImage = null;
+    this._switchImageTimerId = null;
     this._settings = this.getSettings();
     this._extensionStateChangedId =
       Main.extensionManager.connect(
@@ -372,6 +386,7 @@ export default class TopPanelLogoExtension extends Extension {
       };
 
       this._startDockSwitchTimeout(this._dockSwitch.phase);
+      this._showSwitchImage();
     }
   }
 
@@ -394,6 +409,7 @@ export default class TopPanelLogoExtension extends Extension {
         "Dash-To-Panel (de)activator",
         "A required dock extension is not installed."
       );
+      this._clearSwitchImage();
       return;
     }
 
@@ -410,6 +426,7 @@ export default class TopPanelLogoExtension extends Extension {
         "Dash-To-Panel (de)activator",
         "A dock is already transitioning."
       );
+      this._clearSwitchImage();
       return;
     }
 
@@ -443,6 +460,7 @@ export default class TopPanelLogoExtension extends Extension {
           ? "A dock extension is in an error state. Log out and back in, then try again."
           : details
       );
+      this._clearSwitchImage();
       return;
     }
 
@@ -471,6 +489,7 @@ export default class TopPanelLogoExtension extends Extension {
             return GLib.SOURCE_REMOVE;
           }
         );
+        this._showSwitchImage();
         return;
       }
     }
@@ -480,6 +499,8 @@ export default class TopPanelLogoExtension extends Extension {
       toUuid,
       phase: "disabling"
     };
+
+    this._showSwitchImage();
 
     // Start monitoring the disable operation.
     this._startDockSwitchTimeout("disabling");
@@ -572,7 +593,7 @@ export default class TopPanelLogoExtension extends Extension {
   }
 
   // Finalize a dock switch and release its resources
-  _finishDockSwitch(message) {
+  _finishDockSwitch(message, success = false) {
     if (!this._dockSwitch)
       return;
 
@@ -590,6 +611,11 @@ export default class TopPanelLogoExtension extends Extension {
     this._clearSettling(this._dockSwitch);
     this._dockSwitch = null;
     this._dockSwitchGeneration++;
+
+    if (success)
+      this._endSwitchImage();
+    else
+      this._clearSwitchImage();
   }
 
   // Abort a failed switch and restore the original dock when safe
@@ -845,7 +871,8 @@ export default class TopPanelLogoExtension extends Extension {
         return;
 
       this._finishDockSwitch(
-        `Switch completed: ${pending.toUuid}.`
+        `Switch completed: ${pending.toUuid}.`,
+        true
       );
     }
   }
@@ -855,11 +882,108 @@ export default class TopPanelLogoExtension extends Extension {
     if (!this._panelButton) return;
 
     const action = this._settings.get_int("left-click-action");
-    const visible = action !== ACTION_NO_ICON;
+    const visible = action !== ACTION_NO_ICON || !!this._switchImage;
 
     if (!visible) this._panelButton.menu.close();
 
     this._panelButton.container.visible = visible;
+  }
+
+  // Show the fixed image in place of the icon while the docks are switched
+  _showSwitchImage() {
+    // A new switch during the hold keeps the image already shown
+    if (this._switchImageTimerId) {
+      GLib.source_remove(this._switchImageTimerId);
+      this._switchImageTimerId = null;
+    }
+
+    if (!this._panelButton || this._switchImage)
+      return;
+
+    const factor =
+      St.ThemeContext.get_for_stage(global.stage).scale_factor || 1;
+    const size = this._settings.get_int("icon-size") * factor;
+    const width =
+      size + 2 * this._settings.get_int("horizontal-padding") * factor;
+    const scale = size / 16;
+    const diameter = 2 * SWITCH_IMAGE_DOT_RADIUS * scale;
+    const left = (width - size) / 2;
+
+    const image = new St.Widget({
+      layout_manager: new Clutter.FixedLayout(),
+      width,
+      height: size,
+      y_align: Clutter.ActorAlign.CENTER,
+    });
+
+    SWITCH_IMAGE_COLORS.forEach((color, n) => {
+      image.add_child(
+        new St.Widget({
+          x: left + SWITCH_IMAGE_DOT_X[n % 3] * scale - diameter / 2,
+          y: SWITCH_IMAGE_DOT_Y[Math.floor(n / 3)] * scale - diameter / 2,
+          width: diameter,
+          height: diameter,
+          style: `background-color: ${color}; border-radius: 99px;`,
+        })
+      );
+    });
+
+    this._panelButton.menu.close();
+    this._panelButton.get_children().forEach((child) => child.hide());
+    // The button draws its first child only, and ignores the pointer meanwhile
+    this._panelButton.insert_child_at_index(image, 0);
+    this._panelButton.reactive = false;
+    this._switchImage = image;
+    this._updateVisibility();
+  }
+
+  // Keep the image a little after a completed switch, then bring the icon back
+  _endSwitchImage() {
+    if (!this._switchImage || this._switchImageTimerId)
+      return;
+
+    let held = 0;
+    let last = Date.now();
+
+    this._switchImageTimerId = GLib.timeout_add(
+      GLib.PRIORITY_DEFAULT,
+      SWITCH_IMAGE_TICK_MS,
+      () => {
+        const now = Date.now();
+        held += Math.min(now - last, 2 * SWITCH_IMAGE_TICK_MS);
+        last = now;
+
+        if (held < SWITCH_IMAGE_HOLD_MS)
+          return GLib.SOURCE_CONTINUE;
+
+        this._switchImageTimerId = null;
+        this._clearSwitchImage();
+
+        return GLib.SOURCE_REMOVE;
+      }
+    );
+  }
+
+  // Remove the image at once and bring the icon back
+  _clearSwitchImage() {
+    if (this._switchImageTimerId) {
+      GLib.source_remove(this._switchImageTimerId);
+      this._switchImageTimerId = null;
+    }
+
+    const image = this._switchImage;
+    this._switchImage = null;
+
+    if (!image)
+      return;
+
+    image.destroy();
+
+    if (this._panelButton) {
+      this._panelButton.get_children().forEach((child) => child.show());
+      this._panelButton.reactive = true;
+      this._updateVisibility();
+    }
   }
 
   // Run a notification about a failed action
@@ -1103,6 +1227,8 @@ export default class TopPanelLogoExtension extends Extension {
     }
 
     this._clearMenuAutoClose();
+
+    this._clearSwitchImage();
 
     // Remove the button from the panel
     this._panelButton?.destroy();
