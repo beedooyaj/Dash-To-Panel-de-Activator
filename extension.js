@@ -726,6 +726,27 @@ export default class TopPanelLogoExtension extends Extension {
     }
   }
 
+  // Prevent errors enabling Ubuntu Dock while the Shell reloads extensions.
+  _enableExtensionOnce(manager, uuid) {
+    const sessionEnabled = Main.sessionMode?.enabledExtensions ?? [];
+    const disabled = global.settings.get_strv("disabled-extensions");
+
+    if (
+      !manager.lookup(uuid) ||
+      !sessionEnabled.includes(uuid) ||
+      !disabled.includes(uuid)
+    ) {
+      return manager.enableExtension(uuid);
+    }
+
+    global.settings.set_strv(
+      "disabled-extensions",
+      disabled.filter((item) => item !== uuid)
+    );
+
+    return true;
+  }
+
   // Advance the dock switch when GNOME reports a state change
   _advanceDockSwitch() {
     const pending = this._dockSwitch;
@@ -849,7 +870,7 @@ export default class TopPanelLogoExtension extends Extension {
       );
 
       try {
-        if (!manager.enableExtension(pending.toUuid)) {
+        if (!this._enableExtensionOnce(manager, pending.toUuid)) {
           this._abortDockSwitch(
             `Could not enable ${pending.toUuid}.`
           );
